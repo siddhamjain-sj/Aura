@@ -1,0 +1,2303 @@
+name: Build AURA Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+
+      - name: Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Generate Android project
+        shell: bash
+        run: |
+          mkdir -p app/src/main/java/dev/aura/assistant
+          mkdir -p app/src/main/res/values
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "AURA"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.10.1" apply false
+              id("org.jetbrains.kotlin.android") version "2.1.21" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.1.21" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          kotlin.code.style=official
+          org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+          }
+
+          android {
+              namespace = "dev.aura.assistant"
+              compileSdk = 36
+
+              defaultConfig {
+                  applicationId = "dev.aura.assistant"
+                  minSdk = 33
+                  targetSdk = 36
+                  versionCode = 1
+                  versionName = "1.0-alpha"
+              }
+
+              buildFeatures {
+                  compose = true
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation(platform(
+                  "androidx.compose:compose-bom:2025.05.01"
+              ))
+
+              implementation("androidx.activity:activity-compose:1.10.1")
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.foundation:foundation")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.ui:ui-tooling-preview")
+              implementation("androidx.core:core-ktx:1.16.0")
+              implementation("androidx.work:work-runtime-ktx:2.10.1")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")
+
+              implementation(
+                  "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+              )
+
+              implementation("dev.rikka.shizuku:api:13.1.5")
+              implementation("dev.rikka.shizuku:provider:13.1.5")
+          }
+          EOF
+
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources>
+              <style name="Theme.Aura"
+                  parent="android:style/Theme.Material.NoActionBar">
+                  <item name="android:fontFamily">sans</item>
+                  <item name="android:windowBackground">#05070B</item>
+                  <item name="android:statusBarColor">#05070B</item>
+                  <item name="android:navigationBarColor">#05070B</item>
+                  <item name="android:windowLightStatusBar">false</item>
+              </style>
+          </resources>
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+              <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+              <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+              <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
+
+              <uses-feature
+                  android:name="android.hardware.camera"
+                  android:required="false"/>
+
+              <uses-feature
+                  android:name="android.hardware.camera.flash"
+                  android:required="false"/>
+
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN"/>
+                      <category android:name="android.intent.category.LAUNCHER"/>
+                  </intent>
+
+                  <intent>
+                      <action android:name="android.speech.RecognitionService"/>
+                  </intent>
+
+                  <intent>
+                      <action android:name="android.intent.action.TTS_SERVICE"/>
+                  </intent>
+
+                  <intent>
+                      <action android:name="android.speech.action.RECOGNIZE_SPEECH"/>
+                  </intent>
+
+                  <intent>
+                      <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/>
+                  </intent>
+              </queries>
+
+              <application
+                  android:theme="@style/Theme.Aura"
+                  android:label="AURA"
+                  android:allowBackup="false"
+                  android:supportsRtl="true"
+                  android:usesCleartextTraffic="false">
+
+                  <provider
+                      android:name="rikka.shizuku.ShizukuProvider"
+                      android:authorities="${applicationId}.shizuku"
+                      android:enabled="true"
+                      android:exported="true"
+                      android:multiprocess="false"
+                      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/dev/aura/assistant/Device.kt <<'EOF'
+          package dev.aura.assistant
+
+          import android.Manifest
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.content.pm.PackageManager
+          import android.os.BatteryManager
+          import android.os.Environment
+          import android.os.PowerManager
+          import android.os.StatFs
+          import rikka.shizuku.Shizuku
+          import java.util.Locale
+
+          data class DeviceInfo(
+              val free: Long,
+              val total: Long,
+              val temperature: String,
+              val battery: Int,
+              val thermal: String,
+              val charging: Boolean,
+              val shizuku: String
+          )
+
+          fun gb(bytes: Long): String =
+              String.format(
+                  Locale.US,
+                  "%.2f GB",
+                  bytes / 1_000_000_000.0
+              )
+
+          fun hasPermission(context: Context, permission: String): Boolean {
+              return context.checkSelfPermission(permission) ==
+                  PackageManager.PERMISSION_GRANTED
+          }
+
+          fun videoAccess(context: Context): Boolean {
+              return hasPermission(
+                  context,
+                  Manifest.permission.READ_MEDIA_VIDEO
+              ) || (
+                  android.os.Build.VERSION.SDK_INT >= 34 &&
+                  hasPermission(
+                      context,
+                      Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                  )
+              )
+          }
+
+          fun shizukuStatus(): String {
+              return runCatching {
+                  when {
+                      !Shizuku.pingBinder() -> "Disconnected"
+                      Shizuku.checkSelfPermission() ==
+                          PackageManager.PERMISSION_GRANTED ->
+                              "Connected • UID ${Shizuku.getUid()}"
+                      else -> "Permission needed"
+                  }
+              }.getOrDefault("Unavailable")
+          }
+
+          fun deviceInfo(context: Context): DeviceInfo {
+              val storage = StatFs(
+                  Environment.getDataDirectory().absolutePath
+              )
+
+              val battery = context.registerReceiver(
+                  null,
+                  IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+              )
+
+              val temperature = battery?.getIntExtra(
+                  BatteryManager.EXTRA_TEMPERATURE,
+                  -1
+              ) ?: -1
+
+              val level = battery?.getIntExtra(
+                  BatteryManager.EXTRA_LEVEL,
+                  -1
+              ) ?: -1
+
+              val scale = battery?.getIntExtra(
+                  BatteryManager.EXTRA_SCALE,
+                  100
+              ) ?: 100
+
+              val percentage = if (level >= 0 && scale > 0) {
+                  level * 100 / scale
+              } else {
+                  -1
+              }
+
+              val status = battery?.getIntExtra(
+                  BatteryManager.EXTRA_STATUS,
+                  -1
+              )
+
+              val power = context.getSystemService(
+                  PowerManager::class.java
+              )
+
+              val thermal = when (power.currentThermalStatus) {
+                  PowerManager.THERMAL_STATUS_NONE -> "Normal"
+                  PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+                  PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+                  PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+                  PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+                  PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+                  PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
+                  else -> "Unknown"
+              }
+
+              return DeviceInfo(
+                  free = storage.availableBytes,
+                  total = storage.totalBytes,
+                  temperature = if (temperature >= 0) {
+                      "${temperature / 10.0}°C"
+                  } else {
+                      "Unavailable"
+                  },
+                  battery = percentage,
+                  thermal = thermal,
+                  charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                      status == BatteryManager.BATTERY_STATUS_FULL,
+                  shizuku = shizukuStatus()
+              )
+          }
+          EOF
+
+          cat > app/src/main/java/dev/aura/assistant/StorageEngine.kt <<'EOF'
+          package dev.aura.assistant
+
+          import android.content.ContentUris
+          import android.content.Context
+          import android.net.Uri
+          import android.os.PowerManager
+          import android.provider.MediaStore
+          import androidx.work.*
+          import kotlinx.coroutines.CancellationException
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.currentCoroutineContext
+          import kotlinx.coroutines.ensureActive
+          import kotlinx.coroutines.sync.Mutex
+          import kotlinx.coroutines.sync.withLock
+          import kotlinx.coroutines.withContext
+          import java.security.MessageDigest
+          import java.util.concurrent.TimeUnit
+
+          data class VideoFile(
+              val uri: Uri,
+              val name: String,
+              val path: String,
+              val size: Long
+          )
+
+          data class DuplicateGroup(
+              val files: List<VideoFile>
+          ) {
+              val potential: Long
+                  get() = files.first().size * (files.size - 1)
+          }
+
+          data class ScanReport(
+              val count: Int,
+              val groups: List<DuplicateGroup>,
+              val skipped: Int
+          ) {
+              val potential: Long
+                  get() = groups.sumOf { it.potential }
+          }
+
+          class ThermalPause : Exception()
+
+          object StorageEngine {
+
+              private val lock = Mutex()
+
+              private fun checkThermal(context: Context) {
+                  val power = context.getSystemService(
+                      PowerManager::class.java
+                  )
+
+                  if (
+                      power.currentThermalStatus >=
+                      PowerManager.THERMAL_STATUS_MODERATE
+                  ) {
+                      throw ThermalPause()
+                  }
+              }
+
+              private fun eligible(path: String): Boolean {
+                  val p = path.lowercase()
+
+                  val blocked = listOf(
+                      "documents/",
+                      "office/",
+                      "payment/",
+                      "receipts/",
+                      "bills/",
+                      "backup/",
+                      "private/",
+                      "dcim/camera/"
+                  )
+
+                  if (blocked.any { p.contains(it) }) {
+                      return false
+                  }
+
+                  return p.startsWith("download/") ||
+                      p.startsWith("movies/") ||
+                      p.startsWith(
+                          "android/media/com.whatsapp/whatsapp/media/whatsapp video/"
+                      ) ||
+                      p.startsWith("whatsapp/media/whatsapp video/")
+              }
+
+              private suspend fun inventory(
+                  context: Context
+              ): List<VideoFile> {
+                  val result = mutableListOf<VideoFile>()
+
+                  val collection =
+                      MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+
+                  val columns = arrayOf(
+                      MediaStore.Video.Media._ID,
+                      MediaStore.Video.Media.DISPLAY_NAME,
+                      MediaStore.Video.Media.SIZE,
+                      MediaStore.Video.Media.RELATIVE_PATH
+                  )
+
+                  val selection =
+                      "${MediaStore.Video.Media.IS_TRASHED}=0 AND " +
+                      "${MediaStore.Video.Media.IS_PENDING}=0 AND " +
+                      "${MediaStore.Video.Media.SIZE}>0"
+
+                  val cursor = context.contentResolver.query(
+                      collection,
+                      columns,
+                      selection,
+                      null,
+                      null
+                  ) ?: error("Media inventory unavailable")
+
+                  cursor.use {
+                      while (it.moveToNext()) {
+                          currentCoroutineContext().ensureActive()
+
+                          val id = it.getLong(0)
+                          val name = it.getString(1) ?: continue
+                          val size = it.getLong(2)
+                          val path = it.getString(3) ?: continue
+
+                          if (!eligible(path)) continue
+
+                          result.add(
+                              VideoFile(
+                                  ContentUris.withAppendedId(collection, id),
+                                  name,
+                                  path,
+                                  size
+                              )
+                          )
+                      }
+                  }
+
+                  return result
+              }
+
+              private suspend fun hash(
+                  context: Context,
+                  video: VideoFile
+              ): String {
+                  val digest = MessageDigest.getInstance("SHA-256")
+                  val buffer = ByteArray(256 * 1024)
+                  var total = 0L
+
+                  val stream = context.contentResolver.openInputStream(
+                      video.uri
+                  ) ?: error("Cannot read media")
+
+                  stream.use {
+                      while (true) {
+                          currentCoroutineContext().ensureActive()
+
+                          if (total % (8L * 1024 * 1024) == 0L) {
+                              checkThermal(context)
+                          }
+
+                          val n = it.read(buffer)
+                          if (n < 0) break
+                          if (n == 0) continue
+
+                          digest.update(buffer, 0, n)
+                          total += n
+                      }
+                  }
+
+                  check(total == video.size) {
+                      "File changed while scanning"
+                  }
+
+                  return digest.digest().joinToString("") {
+                      "%02x".format(it.toInt() and 255)
+                  }
+              }
+
+              suspend fun scan(
+                  context: Context,
+                  progress: (String) -> Unit = {}
+              ): ScanReport = withContext(Dispatchers.IO) {
+                  lock.withLock {
+                      check(videoAccess(context)) {
+                          "Video permission required"
+                      }
+
+                      checkThermal(context)
+
+                      progress("Reading eligible videos…")
+                      val videos = inventory(context)
+
+                      val candidates = videos.groupBy { it.size }
+                          .values.filter { it.size > 1 }
+
+                      val total = candidates.sumOf { it.size }
+                      val groups = mutableListOf<DuplicateGroup>()
+
+                      var done = 0
+                      var skipped = 0
+
+                      for (sameSize in candidates) {
+                          val hashes = mutableMapOf<
+                              String,
+                              MutableList<VideoFile>
+                          >()
+
+                          for (video in sameSize) {
+                              currentCoroutineContext().ensureActive()
+                              checkThermal(context)
+
+                              done++
+                              progress("Verifying video $done of $total")
+
+                              try {
+                                  val digest = hash(context, video)
+                                  hashes.getOrPut(digest) {
+                                      mutableListOf()
+                                  }.add(video)
+                              } catch (e: CancellationException) {
+                                  throw e
+                              } catch (e: ThermalPause) {
+                                  throw e
+                              } catch (e: Exception) {
+                                  skipped++
+                              }
+                          }
+
+                          hashes.values.filter { it.size > 1 }.forEach {
+                              groups.add(DuplicateGroup(it))
+                          }
+                      }
+
+                      val report = ScanReport(
+                          videos.size,
+                          groups.sortedByDescending { it.potential },
+                          skipped
+                      )
+
+                      context.getSharedPreferences(
+                          "maintenance",
+                          Context.MODE_PRIVATE
+                      ).edit()
+                          .putLong("last_scan", System.currentTimeMillis())
+                          .putLong("potential", report.potential)
+                          .putInt("groups", report.groups.size)
+                          .putInt("skipped", report.skipped)
+                          .apply()
+
+                      report
+                  }
+              }
+          }
+
+          class MaintenanceWorker(
+              context: Context,
+              params: WorkerParameters
+          ) : CoroutineWorker(context, params) {
+
+              override suspend fun doWork(): Result {
+                  if (!videoAccess(applicationContext)) {
+                      return Result.success()
+                  }
+
+                  return try {
+                      StorageEngine.scan(applicationContext)
+                      Result.success()
+                  } catch (e: CancellationException) {
+                      throw e
+                  } catch (e: ThermalPause) {
+                      Result.retry()
+                  } catch (e: Exception) {
+                      if (runAttemptCount < 2) {
+                          Result.retry()
+                      } else {
+                          Result.failure()
+                      }
+                  }
+              }
+          }
+
+          fun setMaintenance(context: Context, enabled: Boolean) {
+              val manager = WorkManager.getInstance(context)
+              val name = "aura-maintenance"
+
+              if (!enabled) {
+                  manager.cancelUniqueWork(name)
+                  return
+              }
+
+              val constraints = Constraints.Builder()
+                  .setRequiresCharging(true)
+                  .setRequiresBatteryNotLow(true)
+                  .build()
+
+              val request =
+                  PeriodicWorkRequestBuilder<MaintenanceWorker>(
+                      24,
+                      TimeUnit.HOURS
+                  )
+                      .setConstraints(constraints)
+                      .build()
+
+              manager.enqueueUniquePeriodicWork(
+                  name,
+                  ExistingPeriodicWorkPolicy.KEEP,
+                  request
+              )
+          }
+          EOF
+
+          cat > app/src/main/java/dev/aura/assistant/Agent.kt <<'EOF'
+          package dev.aura.assistant
+
+          import android.Manifest
+          import android.app.SearchManager
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.hardware.camera2.CameraCharacteristics
+          import android.hardware.camera2.CameraManager
+          import android.media.AudioManager
+          import android.net.Uri
+          import android.provider.AlarmClock
+          import android.provider.MediaStore
+          import android.provider.Settings
+          import java.util.Locale
+
+          data class InstalledApp(
+              val label: String,
+              val packageName: String
+          )
+
+          class Agent(private val context: Context) {
+
+              private val memory = context.getSharedPreferences(
+                  "aura_memory",
+                  Context.MODE_PRIVATE
+              )
+
+              private fun normalize(value: String): String {
+                  return value.lowercase(Locale.ROOT)
+                      .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                      .trim()
+              }
+
+              fun installedApps(): List<InstalledApp> {
+                  val intent = Intent(Intent.ACTION_MAIN).apply {
+                      addCategory(Intent.CATEGORY_LAUNCHER)
+                  }
+
+                  return context.packageManager.queryIntentActivities(
+                      intent,
+                      PackageManager.ResolveInfoFlags.of(0L)
+                  ).map {
+                      InstalledApp(
+                          it.loadLabel(context.packageManager).toString(),
+                          it.activityInfo.packageName
+                      )
+                  }.distinctBy { it.packageName }
+                      .sortedBy { it.label.lowercase() }
+              }
+
+              private fun findApp(name: String): InstalledApp? {
+                  val query = normalize(name)
+                  if (query.isBlank()) return null
+
+                  val apps = installedApps()
+                  val exact = apps.filter {
+                      normalize(it.label) == query
+                  }
+
+                  if (exact.size == 1) return exact.first()
+
+                  if (query.length < 3) return null
+
+                  return apps.filter {
+                      normalize(it.label).contains(query)
+                  }.singleOrNull()
+              }
+
+              private fun launch(
+                  intent: Intent,
+                  message: String
+              ): String {
+                  return try {
+                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      context.startActivity(intent)
+                      message
+                  } catch (e: Exception) {
+                      "This action is not supported by an available app."
+                  }
+              }
+
+              fun openApp(name: String): String {
+                  val app = findApp(name)
+                      ?: return "App not found or ambiguous: $name"
+
+                  val intent = context.packageManager
+                      .getLaunchIntentForPackage(app.packageName)
+                      ?: return "No launch activity available."
+
+                  return launch(
+                      intent,
+                      "Launch requested: ${app.label}"
+                  )
+              }
+
+              private fun volume(percent: Int): String {
+                  if (percent !in 0..100) {
+                      return "Volume should be between 0 and 100."
+                  }
+
+                  val audio = context.getSystemService(
+                      AudioManager::class.java
+                  )
+
+                  val max = audio.getStreamMaxVolume(
+                      AudioManager.STREAM_MUSIC
+                  )
+
+                  val volume = (max * percent / 100.0)
+                      .let { kotlin.math.round(it).toInt() }
+
+                  audio.setStreamVolume(
+                      AudioManager.STREAM_MUSIC,
+                      volume,
+                      AudioManager.FLAG_SHOW_UI
+                  )
+
+                  val current = audio.getStreamVolume(
+                      AudioManager.STREAM_MUSIC
+                  )
+
+                  return "Media volume: $current of $max."
+              }
+
+              private fun torch(enabled: Boolean): String {
+                  if (!hasPermission(context, Manifest.permission.CAMERA)) {
+                      return "Allow camera permission from the System tab first."
+                  }
+
+                  val camera = context.getSystemService(
+                      CameraManager::class.java
+                  )
+
+                  val id = camera.cameraIdList.firstOrNull {
+                      val info = camera.getCameraCharacteristics(it)
+                      info.get(
+                          CameraCharacteristics.FLASH_INFO_AVAILABLE
+                      ) == true
+                  } ?: return "No accessible flashlight found."
+
+                  camera.setTorchMode(id, enabled)
+
+                  return if (enabled) {
+                      "Torch on request sent."
+                  } else {
+                      "Torch off request sent."
+                  }
+              }
+
+              private fun music(
+                  query: String,
+                  target: String? = null
+              ): String {
+                  val intent = Intent(
+                      MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH
+                  ).apply {
+                      putExtra(SearchManager.QUERY, query)
+                  }
+
+                  if (target != null) {
+                      val app = findApp(target)
+                          ?: return "Music application not found: $target"
+
+                      intent.setPackage(app.packageName)
+
+                      if (intent.resolveActivity(context.packageManager) == null) {
+                          return openApp(target) +
+                              " Direct song search unavailable. Track: $query"
+                      }
+                  }
+
+                  return launch(
+                      intent,
+                      "Playback request sent for $query. Playback is not verified."
+                  )
+              }
+
+              fun remember(
+                  phrase: String,
+                  action: String
+              ): Boolean {
+                  val key = normalize(phrase)
+
+                  if (key.length !in 2..100 ||
+                      action.length !in 2..400
+                  ) {
+                      return false
+                  }
+
+                  memory.edit()
+                      .putString("shortcut:$key", action.trim())
+                      .apply()
+
+                  return true
+              }
+
+              fun shortcuts(): Map<String, String> {
+                  return memory.all.mapNotNull { entry ->
+                      val value = entry.value as? String
+                      if (entry.key.startsWith("shortcut:") &&
+                          value != null
+                      ) {
+                          entry.key.removePrefix("shortcut:") to value
+                      } else {
+                          null
+                      }
+                  }.toMap()
+              }
+
+              fun forget(phrase: String) {
+                  memory.edit()
+                      .remove("shortcut:${normalize(phrase)}")
+                      .apply()
+              }
+
+              fun execute(input: String): String {
+                  val raw = input.trim()
+                      .replace(Regex("^aura\\s+", RegexOption.IGNORE_CASE), "")
+
+                  val actual = memory.getString(
+                      "shortcut:${normalize(raw)}",
+                      null
+                  ) ?: raw
+
+                  val parts = actual.split(
+                      Regex(
+                          "\\s*;\\s*|\\s+aur\\s+|\\s+and then\\s+",
+                          RegexOption.IGNORE_CASE
+                      )
+                  ).filter { it.isNotBlank() }
+
+                  if (parts.isEmpty()) return "Please enter a command."
+                  if (parts.size > 5) return "Maximum five actions per command."
+
+                  return parts.map { part ->
+                      runCatching {
+                          single(part.trim())
+                      }.getOrElse {
+                          "Action failed: ${it.message ?: "Not available"}"
+                      }
+                  }.joinToString("\n")
+              }
+
+              private fun single(raw: String): String {
+                  val text = raw.lowercase(Locale.ROOT).trim()
+
+                  if (
+                      text == "phone status" ||
+                      text == "phone check karo" ||
+                      text == "battery" ||
+                      text == "storage" ||
+                      text == "phone kaisa hai"
+                  ) {
+                      val info = deviceInfo(context)
+
+                      return "Battery ${info.battery}%. " +
+                          "Battery temperature ${info.temperature}. " +
+                          "Thermal status ${info.thermal}. " +
+                          "Available storage ${gb(info.free)}."
+                  }
+
+                  if (text.contains("volume")) {
+                      val number = Regex("\\d+")
+                          .find(text)?.value?.toIntOrNull()
+
+                      if (number != null) return volume(number)
+                  }
+
+                  if (text in listOf(
+                      "torch on",
+                      "torch on karo",
+                      "torch chalu karo",
+                      "flashlight on"
+                  )) {
+                      return torch(true)
+                  }
+
+                  if (text in listOf(
+                      "torch off",
+                      "torch off karo",
+                      "torch band karo",
+                      "flashlight off"
+                  )) {
+                      return torch(false)
+                  }
+
+                  if (text in listOf(
+                      "camera",
+                      "open camera",
+                      "camera kholo"
+                  )) {
+                      return launch(
+                          Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+                          "Camera requested."
+                      )
+                  }
+
+                  if (text in listOf(
+                      "settings",
+                      "settings kholo",
+                      "open settings"
+                  )) {
+                      return launch(
+                          Intent(Settings.ACTION_SETTINGS),
+                          "Opening settings."
+                      )
+                  }
+
+                  if (text.contains("wifi") ||
+                      text.contains("wi-fi")
+                  ) {
+                      return launch(
+                          Intent(Settings.ACTION_WIFI_SETTINGS),
+                          "Opening Wi-Fi settings."
+                      )
+                  }
+
+                  if (text.contains("bluetooth")) {
+                      return launch(
+                          Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+                          "Opening Bluetooth settings."
+                      )
+                  }
+
+                  if (text == "downloads" ||
+                      text == "downloads kholo"
+                  ) {
+                      return launch(
+                          Intent(
+                              android.app.DownloadManager.ACTION_VIEW_DOWNLOADS
+                          ),
+                          "Opening downloads."
+                      )
+                  }
+
+                  val timer = Regex(
+                      "(?:timer\\s+)?(\\d+)\\s*(?:minute|minutes|min)" +
+                          "(?:\\s+ka)?\\s*(?:timer)?(?:\\s+lagao)?"
+                  ).matchEntire(text)
+
+                  if (timer != null) {
+                      val minutes = timer.groupValues[1].toIntOrNull()
+                          ?: return "Invalid timer."
+
+                      if (minutes !in 1..1440) {
+                          return "Timer allowed from 1 to 1440 minutes."
+                      }
+
+                      return launch(
+                          Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                              putExtra(
+                                  AlarmClock.EXTRA_LENGTH,
+                                  minutes * 60
+                              )
+                              putExtra(
+                                  AlarmClock.EXTRA_MESSAGE,
+                                  "AURA timer"
+                              )
+                          },
+                          "Timer request: $minutes minutes."
+                      )
+                  }
+
+                  val alarm = Regex(
+                      "alarm\\s+(\\d{1,2}):(\\d{2})"
+                  ).matchEntire(text)
+
+                  if (alarm != null) {
+                      val hour = alarm.groupValues[1].toInt()
+                      val minute = alarm.groupValues[2].toInt()
+
+                      if (hour !in 0..23 || minute !in 0..59) {
+                          return "Invalid alarm time."
+                      }
+
+                      return launch(
+                          Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                              putExtra(AlarmClock.EXTRA_HOUR, hour)
+                              putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                              putExtra(
+                                  AlarmClock.EXTRA_MESSAGE,
+                                  "AURA"
+                              )
+                          },
+                          "Alarm requested for $hour:$minute."
+                      )
+                  }
+
+                  val youtube = Regex(
+                      "^youtube\\s+(?:pe |mein |par )?(.+)$",
+                      RegexOption.IGNORE_CASE
+                  ).find(raw)
+
+                  if (youtube != null) {
+                      val query = youtube.groupValues[1]
+                          .replace(
+                              Regex(
+                                  "\\s+search karo$",
+                                  RegexOption.IGNORE_CASE
+                              ),
+                              ""
+                          )
+
+                      return launch(
+                          Intent(
+                              Intent.ACTION_VIEW,
+                              Uri.parse(
+                                  "https://www.youtube.com/results?search_query=" +
+                                      Uri.encode(query)
+                              )
+                          ),
+                          "YouTube search requested."
+                      )
+                  }
+
+                  val search = Regex(
+                      "^(?:search|google)\\s+(.+)$",
+                      RegexOption.IGNORE_CASE
+                  ).find(raw)
+
+                  if (search != null) {
+                      return launch(
+                          Intent(
+                              Intent.ACTION_VIEW,
+                              Uri.parse(
+                                  "https://www.google.com/search?q=" +
+                                      Uri.encode(search.groupValues[1])
+                              )
+                          ),
+                          "Search requested."
+                      )
+                  }
+
+                  val player = Regex(
+                      "^(.+?)\\s+(?:mein|pe|par)\\s+(.+?)" +
+                          "\\s+(?:play karo|chalao|lagao)$",
+                      RegexOption.IGNORE_CASE
+                  ).find(raw)
+
+                  if (player != null) {
+                      return music(
+                          player.groupValues[2],
+                          player.groupValues[1]
+                      )
+                  }
+
+                  if (text.startsWith("play ")) {
+                      return music(raw.substring(5).trim())
+                  }
+
+                  val open = Regex(
+                      "^open\\s+(.+)$",
+                      RegexOption.IGNORE_CASE
+                  ).find(raw)
+
+                  if (open != null) {
+                      return openApp(open.groupValues[1])
+                  }
+
+                  val kholo = Regex(
+                      "^(.+?)\\s+(?:kholo|open karo|chalu karo)$",
+                      RegexOption.IGNORE_CASE
+                  ).find(raw)
+
+                  if (kholo != null) {
+                      return openApp(kholo.groupValues[1])
+                  }
+
+                  return "I could not match that command yet. " +
+                      "You can teach me a shortcut in Memory."
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/dev/aura/assistant/MainActivity.kt <<'EOF'
+          package dev.aura.assistant
+
+          import android.Manifest
+          import android.app.Activity
+          import android.content.Intent
+          import android.os.Build
+          import android.os.Bundle
+          import android.speech.RecognizerIntent
+          import android.speech.tts.TextToSpeech
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.lifecycle.lifecycleScope
+          import kotlinx.coroutines.CancellationException
+          import kotlinx.coroutines.Job
+          import kotlinx.coroutines.delay
+          import kotlinx.coroutines.launch
+          import rikka.shizuku.Shizuku
+          import java.util.Date
+          import java.text.DateFormat
+          import java.util.Locale
+
+          private val Background = Color(0xFF05070B)
+          private val SurfaceColor = Color(0xFF111720)
+          private val Cyan = Color(0xFF70E4FF)
+          private val Mint = Color(0xFF68EDBA)
+          private val Muted = Color(0xFFA6B2C3)
+          private val Violet = Color(0xFFB7A4FF)
+
+          class MainActivity : ComponentActivity() {
+
+              private lateinit var agent: Agent
+
+              private var tts: TextToSpeech? = null
+              private var speechReady = false
+
+              private var answer by mutableStateOf(
+                  "Ready. Ask me to open an app or check your phone."
+              )
+
+              private var command by mutableStateOf("")
+              private var tab by mutableIntStateOf(0)
+              private var refresh by mutableIntStateOf(0)
+              private var scanMessage by mutableStateOf("No active scan.")
+              private var scanning by mutableStateOf(false)
+              private var report by mutableStateOf<ScanReport?>(null)
+              private var scanJob: Job? = null
+
+              private val permissions = registerForActivityResult(
+                  ActivityResultContracts.RequestMultiplePermissions()
+              ) {
+                  refresh++
+              }
+
+              private val speech = registerForActivityResult(
+                  ActivityResultContracts.StartActivityForResult()
+              ) { result ->
+                  if (result.resultCode == Activity.RESULT_OK) {
+                      val text = result.data?.getStringArrayListExtra(
+                          RecognizerIntent.EXTRA_RESULTS
+                      )?.firstOrNull()
+
+                      if (!text.isNullOrBlank()) {
+                          command = text
+                          runCommand()
+                      }
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  agent = Agent(this)
+
+                  tts = TextToSpeech(this) { status ->
+                      if (status == TextToSpeech.SUCCESS) {
+                          tts?.language = Locale.forLanguageTag("en-IN")
+                          speechReady = true
+                      }
+                  }
+
+                  setContent {
+                      MaterialTheme(
+                          colorScheme = darkColorScheme(
+                              primary = Cyan,
+                              secondary = Violet,
+                              background = Background,
+                              surface = SurfaceColor,
+                              onPrimary = Color.Black,
+                              onSurface = Color.White,
+                              onBackground = Color.White
+                          )
+                      ) {
+                          Dashboard()
+                      }
+                  }
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  refresh++
+              }
+
+              override fun onDestroy() {
+                  tts?.stop()
+                  tts?.shutdown()
+                  super.onDestroy()
+              }
+
+              private fun voiceInput() {
+                  val intent = Intent(
+                      RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+                  ).apply {
+                      putExtra(
+                          RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                          RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                      )
+                      putExtra(
+                          RecognizerIntent.EXTRA_LANGUAGE,
+                          "en-IN"
+                      )
+                      putExtra(
+                          RecognizerIntent.EXTRA_PREFER_OFFLINE,
+                          true
+                      )
+                      putExtra(
+                          RecognizerIntent.EXTRA_PROMPT,
+                          "Speak to AURA"
+                      )
+                  }
+
+                  try {
+                      speech.launch(intent)
+                  } catch (e: Exception) {
+                      answer = "No compatible speech recognizer available."
+                  }
+              }
+
+              private fun runCommand() {
+                  if (command.isBlank()) return
+
+                  val text = command.trim().lowercase()
+
+                  if (text in listOf(
+                      "scan storage",
+                      "scan videos",
+                      "duplicate scan",
+                      "safai karo"
+                  )) {
+                      tab = 1
+                      startScan()
+                      return
+                  }
+
+                  answer = agent.execute(command)
+
+                  val preferences = getSharedPreferences(
+                      "settings",
+                      MODE_PRIVATE
+                  )
+
+                  if (speechReady &&
+                      preferences.getBoolean("voice", true)
+                  ) {
+                      tts?.speak(
+                          answer.take(350),
+                          TextToSpeech.QUEUE_FLUSH,
+                          null,
+                          "aura_response"
+                      )
+                  }
+              }
+
+              private fun startScan() {
+                  if (scanning) return
+
+                  if (!videoAccess(this)) {
+                      val access = if (Build.VERSION.SDK_INT >= 34) {
+                          arrayOf(
+                              Manifest.permission.READ_MEDIA_VIDEO,
+                              Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                          )
+                      } else {
+                          arrayOf(
+                              Manifest.permission.READ_MEDIA_VIDEO
+                          )
+                      }
+
+                      permissions.launch(access)
+                      scanMessage = "Grant video access, then start scan."
+                      return
+                  }
+
+                  scanning = true
+                  report = null
+                  scanMessage = "Preparing scan…"
+
+                  scanJob = lifecycleScope.launch {
+                      try {
+                          val result = StorageEngine.scan(
+                              this@MainActivity
+                          ) { update ->
+                              runOnUiThread {
+                                  scanMessage = update
+                              }
+                          }
+
+                          report = result
+                          scanMessage =
+                              "${result.count} eligible videos • " +
+                              "${result.groups.size} duplicate groups • " +
+                              "${result.skipped} skipped"
+
+                          refresh++
+                      } catch (e: ThermalPause) {
+                          scanMessage = "Stopped: elevated thermal pressure."
+                      } catch (e: CancellationException) {
+                          scanMessage = "Scan cancelled."
+                          throw e
+                      } catch (e: Exception) {
+                          scanMessage = "Scan failed: ${e.message}"
+                      } finally {
+                          scanning = false
+                      }
+                  }
+              }
+
+              @Composable
+              private fun Dashboard() {
+                  var info by remember {
+                      mutableStateOf(deviceInfo(this))
+                  }
+
+                  LaunchedEffect(refresh, tab) {
+                      info = deviceInfo(this@MainActivity)
+                  }
+
+                  LaunchedEffect(Unit) {
+                      while (true) {
+                          delay(30000)
+                          if (lifecycle.currentState.isAtLeast(
+                              androidx.lifecycle.Lifecycle.State.RESUMED
+                          )) {
+                              info = deviceInfo(this@MainActivity)
+                          }
+                      }
+                  }
+
+                  Scaffold(
+                      containerColor = Background,
+                      bottomBar = {
+                          NavigationBar(
+                              containerColor = SurfaceColor
+                          ) {
+                              listOf(
+                                  "AURA",
+                                  "Storage",
+                                  "Memory",
+                                  "System"
+                              ).forEachIndexed { index, label ->
+                                  NavigationBarItem(
+                                      selected = tab == index,
+                                      onClick = { tab = index },
+                                      icon = {
+                                          Text(
+                                              listOf(
+                                                  "◉", "▤", "◇", "⚙"
+                                              )[index],
+                                              fontSize = 21.sp
+                                          )
+                                      },
+                                      label = {
+                                          Text(label)
+                                      }
+                                  )
+                              }
+                          }
+                      }
+                  ) { padding ->
+                      Box(
+                          Modifier
+                              .fillMaxSize()
+                              .padding(padding)
+                              .padding(horizontal = 18.dp)
+                      ) {
+                          when (tab) {
+                              0 -> Assistant(info)
+                              1 -> Storage(info)
+                              2 -> Memory()
+                              3 -> SystemPage(info)
+                          }
+                      }
+                  }
+              }
+
+              @Composable
+              private fun Heading(
+                  title: String,
+                  description: String
+              ) {
+                  Column(
+                      verticalArrangement = Arrangement.spacedBy(5.dp)
+                  ) {
+                      Text(
+                          title,
+                          fontSize = 31.sp,
+                          fontWeight = FontWeight.Bold
+                      )
+
+                      Text(
+                          description,
+                          color = Muted,
+                          fontSize = 14.sp
+                      )
+                  }
+              }
+
+              @Composable
+              private fun Panel(
+                  content: @Composable ColumnScope.() -> Unit
+              ) {
+                  Card(
+                      modifier = Modifier.fillMaxWidth(),
+                      shape = RoundedCornerShape(24.dp),
+                      colors = CardDefaults.cardColors(
+                          containerColor = SurfaceColor
+                      )
+                  ) {
+                      Column(
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .padding(18.dp),
+                          verticalArrangement = Arrangement.spacedBy(12.dp),
+                          content = content
+                      )
+                  }
+              }
+
+              @Composable
+              private fun Metric(
+                  label: String,
+                  value: String,
+                  color: Color = Color.White
+              ) {
+                  Row(
+                      Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween
+                  ) {
+                      Text(
+                          label,
+                          color = Muted,
+                          modifier = Modifier.weight(1f)
+                      )
+
+                      Text(
+                          value,
+                          color = color,
+                          fontWeight = FontWeight.Medium
+                      )
+                  }
+              }
+
+              @Composable
+              private fun Assistant(info: DeviceInfo) {
+                  LazyColumn(
+                      contentPadding = PaddingValues(vertical = 18.dp),
+                      verticalArrangement = Arrangement.spacedBy(15.dp)
+                  ) {
+                      item {
+                          Heading(
+                              "A U R A",
+                              "PERSONAL DEVICE ASSISTANT"
+                          )
+                      }
+
+                      item {
+                          Box(
+                              modifier = Modifier
+                                  .fillMaxWidth()
+                                  .height(144.dp),
+                              contentAlignment = Alignment.Center
+                          ) {
+                              Box(
+                                  modifier = Modifier
+                                      .size(136.dp)
+                                      .background(
+                                          Brush.radialGradient(
+                                              listOf(
+                                                  Cyan.copy(alpha = 0.65f),
+                                                  Violet.copy(alpha = 0.23f),
+                                                  Color.Transparent
+                                              )
+                                          ),
+                                          CircleShape
+                                      ),
+                                  contentAlignment = Alignment.Center
+                              ) {
+                                  Box(
+                                      Modifier
+                                          .size(78.dp)
+                                          .background(
+                                              Brush.linearGradient(
+                                                  listOf(Cyan, Violet)
+                                              ),
+                                              CircleShape
+                                          ),
+                                      contentAlignment = Alignment.Center
+                                  ) {
+                                      Text(
+                                          "A",
+                                          fontSize = 37.sp,
+                                          fontWeight = FontWeight.Bold,
+                                          color = Background
+                                      )
+                                  }
+                              }
+                          }
+                      }
+
+                      item {
+                          Panel {
+                              Text(
+                                  "ASSISTANT",
+                                  color = Cyan,
+                                  fontSize = 12.sp
+                              )
+
+                              Text(
+                                  answer,
+                                  fontSize = 17.sp,
+                                  lineHeight = 25.sp
+                              )
+
+                              OutlinedTextField(
+                                  value = command,
+                                  onValueChange = {
+                                      command = it.take(400)
+                                  },
+                                  modifier = Modifier.fillMaxWidth(),
+                                  placeholder = {
+                                      Text("AURA, phone check karo")
+                                  },
+                                  maxLines = 4,
+                                  shape = RoundedCornerShape(16.dp)
+                              )
+
+                              Row(
+                                  Modifier.fillMaxWidth(),
+                                  horizontalArrangement =
+                                      Arrangement.spacedBy(10.dp)
+                              ) {
+                                  OutlinedButton(
+                                      onClick = { voiceInput() },
+                                      modifier = Modifier.weight(1f)
+                                  ) {
+                                      Text("Speak")
+                                  }
+
+                                  Button(
+                                      onClick = { runCommand() },
+                                      modifier = Modifier.weight(1f)
+                                  ) {
+                                      Text("Execute")
+                                  }
+                              }
+                          }
+                      }
+
+                      item {
+                          Panel {
+                              Text(
+                                  "DEVICE SNAPSHOT",
+                                  color = Cyan,
+                                  fontSize = 12.sp
+                              )
+
+                              Metric(
+                                  "Storage free",
+                                  gb(info.free),
+                                  Mint
+                              )
+
+                              Metric(
+                                  "Battery",
+                                  if (info.battery >= 0) {
+                                      "${info.battery}%"
+                                  } else {
+                                      "Unknown"
+                                  }
+                              )
+
+                              Metric(
+                                  "Battery temperature",
+                                  info.temperature
+                              )
+
+                              Metric(
+                                  "Thermal state",
+                                  info.thermal
+                              )
+
+                              Button(
+                                  onClick = { refresh++ },
+                                  modifier = Modifier.fillMaxWidth()
+                              ) {
+                                  Text("Refresh readings")
+                              }
+                          }
+                      }
+
+                      item {
+                          Panel {
+                              Text("Try these commands", color = Violet)
+
+                              listOf(
+                                  "Phone check karo",
+                                  "Open Calculator",
+                                  "Volume 40",
+                                  "YouTube relaxing music",
+                                  "Timer 5 minutes",
+                                  "Scan storage"
+                              ).forEach { example ->
+                                  TextButton(
+                                      onClick = {
+                                          command = example
+                                      }
+                                  ) {
+                                      Text(example)
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+
+              @Composable
+              private fun Storage(info: DeviceInfo) {
+                  val saved = getSharedPreferences(
+                      "maintenance",
+                      MODE_PRIVATE
+                  )
+
+                  val settings = getSharedPreferences(
+                      "settings",
+                      MODE_PRIVATE
+                  )
+
+                  var automatic by remember {
+                      mutableStateOf(
+                          settings.getBoolean("autopilot", false)
+                      )
+                  }
+
+                  val scan = report
+
+                  LazyColumn(
+                      contentPadding = PaddingValues(vertical = 18.dp),
+                      verticalArrangement = Arrangement.spacedBy(15.dp)
+                  ) {
+                      item {
+                          Heading(
+                              "Storage",
+                              "Verified duplicates • Read-only analysis"
+                          )
+                      }
+
+                      item {
+                          Panel {
+                              Text(
+                                  gb(info.free),
+                                  fontSize = 34.sp,
+                                  fontWeight = FontWeight.Bold
+                              )
+
+                              Text("Available space", color = Muted)
+
+                              val used = if (info.total > 0) {
+                                  1f - info.free.toFloat() /
+                                      info.total.toFloat()
+                              } else {
+                                  0f
+                              }
+
+                              LinearProgressIndicator(
+                                  progress = {
+                                      used.coerceIn(0f, 1f)
+                                  },
+                                  modifier = Modifier
+                                      .fillMaxWidth()
+                                      .height(8.dp)
+                              )
+
+                              Text(
+                                  if (
+                                      hasPermission(
+                                          this@MainActivity,
+                                          Manifest.permission.READ_MEDIA_VIDEO
+                                      )
+                                  ) {
+                                      "Video access granted"
+                                  } else if (
+                                      videoAccess(this@MainActivity)
+                                  ) {
+                                      "Selected videos only"
+                                  } else {
+                                      "Video access required"
+                                  },
+                                  color = Muted
+                              )
+                          }
+                      }
+
+                      item {
+                          Panel {
+                              Text(
+                                  "DUPLICATE ENGINE",
+                                  color = Cyan
+                              )
+
+                              Text(scanMessage)
+
+                              if (scanning) {
+                                  LinearProgressIndicator(
+                                      modifier = Modifier.fillMaxWidth()
+                                  )
+
+                                  OutlinedButton(
+                                      onClick = {
+                                          scanJob?.cancel()
+                                      },
+                                      modifier = Modifier.fillMaxWidth()
+                                  ) {
+                                      Text("Cancel scan")
+                                  }
+                              } else {
+                                  Button(
+                                      onClick = { startScan() },
+                                      modifier = Modifier.fillMaxWidth()
+                                  ) {
+                                      Text("Find duplicate videos")
+                                  }
+                              }
+
+                              Text(
+                                  "Checks eligible Downloads, Movies and " +
+                                      "WhatsApp videos. No files are deleted.",
+                                  color = Muted,
+                                  fontSize = 13.sp
+                              )
+                          }
+                      }
+
+                      item {
+                          Panel {
+                              Row(
+                                  Modifier.fillMaxWidth(),
+                                  horizontalArrangement =
+                                      Arrangement.SpaceBetween,
+                                  verticalAlignment =
+                                      Alignment.CenterVertically
+                              ) {
+                                  Text("Autopilot")
+
+                                  Switch(
+                                      checked = automatic,
+                                      onCheckedChange = { enabled ->
+                                          automatic = enabled
+
+                                          settings.edit()
+                                              .putBoolean(
+                                                  "autopilot",
+                                                  enabled
+                                              ).apply()
+
+                                          setMaintenance(
+                                              this@MainActivity,
+                                              enabled
+                                          )
+                                      }
+                                  )
+                              }
+
+                              Text(
+                                  "Daily duplicate checks when charging " +
+                                      "and Android allows background work.",
+                                  color = Muted
+                              )
+
+                              val timestamp = saved.getLong(
+                                  "last_scan",
+                                  0L
+                              )
+
+                              if (timestamp > 0) {
+                                  Text(
+                                      "Last completed scan: " +
+                                          DateFormat.getDateTimeInstance()
+                                              .format(Date(timestamp)),
+                                      color = Muted
+                                  )
+
+                                  Metric(
+                                      "Potential duplicates",
+                                      gb(saved.getLong("potential", 0L)),
+                                      Mint
+                                  )
+                              }
+                          }
+                      }
+
+                      if (scan != null) {
+                          item {
+                              Panel {
+                                  Text("Potential duplicate size", color = Muted)
+
+                                  Text(
+                                      gb(scan.potential),
+                                      fontSize = 29.sp,
+                                      color = Mint
+                                  )
+
+                                  Text(
+                                      "This is not reclaimed storage.",
+                                      color = Muted
+                                  )
+                              }
+                          }
+
+                          items(scan.groups) { group ->
+                              Panel {
+                                  Text(
+                                      "${group.files.size} identical videos",
+                                      color = Cyan
+                                  )
+
+                                  Text(
+                                      "Extra copies: ${gb(group.potential)}"
+                                  )
+
+                                  group.files.forEach { file ->
+                                      Text(
+                                          "${file.path}${file.name}",
+                                          fontSize = 13.sp,
+                                          color = Muted
+                                      )
+
+                                      TextButton(
+                                          onClick = {
+                                              val intent = Intent(
+                                                  Intent.ACTION_VIEW
+                                              ).apply {
+                                                  setDataAndType(
+                                                      file.uri,
+                                                      "video/*"
+                                                  )
+                                                  addFlags(
+                                                      Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                                  )
+                                              }
+
+                                              runCatching {
+                                                  startActivity(intent)
+                                              }.onFailure {
+                                                  scanMessage =
+                                                      "No video viewer available."
+                                              }
+                                          }
+                                      ) {
+                                          Text("Preview")
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+
+              @Composable
+              private fun Memory() {
+                  var phrase by remember {
+                      mutableStateOf("")
+                  }
+
+                  var action by remember {
+                      mutableStateOf("")
+                  }
+
+                  var saved by remember {
+                      mutableStateOf(agent.shortcuts())
+                  }
+
+                  var message by remember {
+                      mutableStateOf("")
+                  }
+
+                  LazyColumn(
+                      contentPadding = PaddingValues(vertical = 18.dp),
+                      verticalArrangement = Arrangement.spacedBy(15.dp)
+                  ) {
+                      item {
+                          Heading(
+                              "Memory",
+                              "Teach AURA your own command phrases"
+                          )
+                      }
+
+                      item {
+                          Panel {
+                              Text(
+                                  "CREATE SHORTCUT",
+                                  color = Cyan
+                              )
+
+                              OutlinedTextField(
+                                  value = phrase,
+                                  onValueChange = {
+                                      phrase = it.take(100)
+                                  },
+                                  label = {
+                                      Text("When I say")
+                                  },
+                                  placeholder = {
+                                      Text("Music time")
+                                  },
+                                  modifier = Modifier.fillMaxWidth()
+                              )
+
+                              OutlinedTextField(
+                                  value = action,
+                                  onValueChange = {
+                                      action = it.take(400)
+                                  },
+                                  label = {
+                                      Text("Run these commands")
+                                  },
+                                  placeholder = {
+                                      Text("Volume 35; Open Echo")
+                                  },
+                                  modifier = Modifier.fillMaxWidth()
+                              )
+
+                              Text(
+                                  "Separate actions with a semicolon. " +
+                                      "Up to five actions.",
+                                  color = Muted
+                              )
+
+                              Button(
+                                  onClick = {
+                                      if (agent.remember(phrase, action)) {
+                                          saved = agent.shortcuts()
+                                          message = "Shortcut saved."
+                                          phrase = ""
+                                          action = ""
+                                      } else {
+                                          message = "Enter a valid phrase and command."
+                                      }
+                                  },
+                                  modifier = Modifier.fillMaxWidth()
+                              ) {
+                                  Text("Teach AURA")
+                              }
+
+                              if (message.isNotBlank()) {
+                                  Text(message, color = Mint)
+                              }
+                          }
+                      }
+
+                      items(saved.toList()) { entry ->
+                          Panel {
+                              Text(
+                                  entry.first,
+                                  color = Cyan,
+                                  fontSize = 18.sp
+                              )
+
+                              Text(
+                                  entry.second,
+                                  color = Muted
+                              )
+
+                              Row {
+                                  TextButton(
+                                      onClick = {
+                                          command = entry.first
+                                          tab = 0
+                                      }
+                                  ) {
+                                      Text("Use")
+                                  }
+
+                                  TextButton(
+                                      onClick = {
+                                          agent.forget(entry.first)
+                                          saved = agent.shortcuts()
+                                      }
+                                  ) {
+                                      Text("Forget")
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+
+              @Composable
+              private fun SystemPage(info: DeviceInfo) {
+                  val preferences = getSharedPreferences(
+                      "settings",
+                      MODE_PRIVATE
+                  )
+
+                  var voice by remember {
+                      mutableStateOf(
+                          preferences.getBoolean("voice", true)
+                      )
+                  }
+
+                  var message by remember {
+                      mutableStateOf("")
+                  }
+
+                  var showApps by remember {
+                      mutableStateOf(false)
+                  }
+
+                  val applications = remember(showApps) {
+                      if (showApps) {
+                          agent.installedApps()
+                      } else {
+                          emptyList()
+                      }
+                  }
+
+                  LazyColumn(
+                      contentPadding = PaddingValues(vertical = 18.dp),
+                      verticalArrangement = Arrangement.spacedBy(15.dp)
+                  ) {
+                      item {
+                          Heading(
+                              "System",
+                              "Permissions, integrations and device status"
+                          )
+                      }
+
+                      item {
+                          Panel {
+                              Text("SHIZUKU", color = Cyan)
+
+                              Text(info.shizuku)
+
+                              Button(
+                                  onClick = {
+                                      message = runCatching {
+                                          if (!Shizuku.pingBinder()) {
+                                              "Start Shizuku first."
+                                          } else if (
+                                              Shizuku.checkSelfPermission() ==
+                                              android.content.pm.PackageManager.PERMISSION_GRANTED
+                                          ) {
+                                              "Shizuku already authorized."
+                                          } else {
+                                              Shizuku.requestPermission(101)
+                                              "Permission requested. Refresh after approval."
+                                          }
+                                      }.getOrElse {
+                                          "Shizuku unavailable."
+                                      }
+                                  },
+                                  modifier = Modifier.fillMaxWidth()
+                              ) {
+                                  Text("Connect Shizuku")
+                              }
+
+                              OutlinedButton(
+                                  onClick = { refresh++ },
+                                  modifier = Modifier.fillMaxWidth()
+                              ) {
+                                  Text("Refresh connection")
+                              }
+
+                              Text(
+                                  "This build checks connection and identity only.",
+                                  color = Muted
+                              )
+
+                              if (message.isNotBlank()) {
+                                  Text(message, color = Mint)
+                              }
+                          }
+                      }
+
+                      item {
+                          Panel {
+                              Text("DEVICE", color = Cyan)
+
+                              Metric("Model", Build.MODEL)
+                              Metric("Android", Build.VERSION.RELEASE)
+                              Metric("Thermal", info.thermal)
+                              Metric(
+                                  "Battery temperature",
+                                  info.temperature
+                              )
+
+                              Metric(
+                                  "Charging",
+                                  if (info.charging) "Yes" else "No"
+                              )
+                          }
+                      }
+
+                      item {
+                          Panel {
+                              Row(
+                                  Modifier.fillMaxWidth(),
+                                  horizontalArrangement =
+                                      Arrangement.SpaceBetween,
+                                  verticalAlignment =
+                                      Alignment.CenterVertically
+                              ) {
+                                  Text("Voice responses")
+
+                                  Switch(
+                                      checked = voice,
+                                      onCheckedChange = {
+                                          voice = it
+                                          preferences.edit()
+                                              .putBoolean("voice", it)
+                                              .apply()
+
+                                          if (!it) {
+                                              tts?.stop()
+                                          }
+                                      }
+                                  )
+                              }
+
+                              Text(
+                                  "Speech recognition prefers offline mode. " +
+                                      "The installed speech provider decides " +
+                                      "whether offline recognition is available.",
+                                  color = Muted
+                              )
+
+                              OutlinedButton(
+                                  onClick = {
+                                      permissions.launch(
+                                          arrayOf(
+                                              Manifest.permission.CAMERA
+                                          )
+                                      )
+                                  },
+                                  modifier = Modifier.fillMaxWidth()
+                              ) {
+                                  Text("Allow torch access")
+                              }
+                          }
+                      }
+
+                      item {
+                          Panel {
+                              Text("APPLICATIONS", color = Cyan)
+
+                              Button(
+                                  onClick = {
+                                      showApps = !showApps
+                                  },
+                                  modifier = Modifier.fillMaxWidth()
+                              ) {
+                                  Text(
+                                      if (showApps) {
+                                          "Hide applications"
+                                      } else {
+                                          "Show launchable applications"
+                                      }
+                                  )
+                              }
+
+                              if (showApps) {
+                                  Text(
+                                      "${applications.size} launcher apps visible.",
+                                      color = Muted
+                                  )
+                              }
+                          }
+                      }
+
+                      if (showApps) {
+                          items(applications) { app ->
+                              Panel {
+                                  Text(app.label)
+
+                                  Text(
+                                      app.packageName,
+                                      color = Muted,
+                                      fontSize = 12.sp
+                                  )
+
+                                  TextButton(
+                                      onClick = {
+                                          message = agent.openApp(app.label)
+                                      }
+                                  ) {
+                                      Text("Open")
+                                  }
+                              }
+                          }
+                      }
+
+                      item {
+                          Text(
+                              "AURA 1.0 Alpha • Local command engine",
+                              color = Muted,
+                              fontSize = 13.sp
+                          )
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Generate Gradle wrapper
+        run: gradle wrapper --gradle-version 8.11.1
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace --no-daemon
+
+      - name: Upload AURA APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURA-1.0-Alpha-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload generated source project
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURA-Android-Source
+          path: |
+            app/src
+            app/build.gradle.kts
+            settings.gradle.kts
+            build.gradle.kts
+            gradle.properties
+            gradlew
+            gradlew.bat
+            gradle/wrapper
+          retention-days: 30
