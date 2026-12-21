@@ -51,8 +51,9 @@ class AuraBrain(
 
     suspend fun testConnection(): String {
         return try {
-            val reply = gemini.ping()
-            "Connected ✓ — Gemini ne jawab diya: \"$reply\" (model: ${gemini.model()})"
+            val (usedModel, reply) = gemini.testSmart()
+            "Connected ✓ — Gemini ne jawab diya: \"$reply\" " +
+                "(model: $usedModel — auto-set ho gaya)"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -173,8 +174,14 @@ class AuraBrain(
             n.contains("storage") || n.contains("space") ||
                 n.contains("jagah") || n.contains("safai") ->
                 PhoneCoach.storageAdvice(appContext, info)
+            n.contains("cool") && !n.contains("garam") &&
+                !n.contains("heat") && !n.contains("thanda") &&
+                !n.contains("hot") ||
+                n.contains("awesome") || n.contains("amazing") ||
+                n.contains("feature") || n.contains("suggestion") ->
+                CoolFeatures.coolTips()
             n.contains("garam") || n.contains("heat") ||
-                n.contains("cool") || n.contains("thanda") ->
+                n.contains("thanda") || n.contains("temperature") ->
                 PhoneCoach.coolingAdvice(appContext, info)
             n.contains("slow") || n.contains("lag") ||
                 n.contains("fast") || n.contains("tez") ->

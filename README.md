@@ -82,6 +82,24 @@ temperature + thermal status, then gives:
   permission likewise)
 - **"Torch blink karo" / SOS** — torch blinks 3 times
 
+## Fixes in 1.3.1 🛠
+
+- **Gemini 404 fix**: chosen models (`gemini-2.5-*`) get retired over
+  time; AURA now lists the models available to your key
+  (`GET /v1beta/models`), auto-picks the fastest (flash-lite first,
+  newest first), and retries automatically on 404 — in chat and in
+  the Save & Test flow. Base URL field is also normalized
+  (scheme/trailing path tolerant).
+- **Widget missing fix**: the widget/routine receivers were missing
+  from the manifest in 1.3 (dropped edit), so no widget appeared in
+  the picker and routine alarms couldn't fire. All receivers are
+  now registered, the widget provider is `exported=true` with a
+  preview image, and the Routines tab has Samsung manual steps.
+- **"Cool tips" routing fix**: "phone ko cool banane ki tips do"
+  was matching the temperature advice. Cool now correctly means
+  features/design tips (`coolTips()`), and only real heat words
+  (garam/heat/thanda/temperature) trigger the cooling plan.
+
 ## Widgets, Chat & Routines (1.3) ✨
 
 - **Home-screen widget (#1)** — Phone Health score with progress
@@ -146,7 +164,7 @@ Sources are now checked in — the GitHub Actions workflow
 (`.github/workflows/build.yml`) builds them directly:
 
 - Push to `main` (or run **Actions → Build AURA Android** manually)
-- Download **AURA-1.3-Widgets-APK** from the workflow artifacts
+- Download **AURA-1.3.1-Fix-APK** from the workflow artifacts
 - Install on your Samsung phone (allow install from browser/files)
 
 Local build (needs JDK 17 + Android SDK 36):

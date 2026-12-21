@@ -420,6 +420,23 @@ class Agent(private val context: Context) {
                 "Charge-full alert, Night DND, Morning briefing."
         }
 
+        // ---- Cool = AWESOME (features/design tips), thanda NAHI ----
+        // "phone ko cool banane ki tips do" yahan aana chahiye,
+        // temperature wale cooling block me nahi. Isiliye ye block
+        // cooling se PEHLE hai aur heat-words guard ke saath.
+        val heatContext = n.contains("garam") || n.contains("heat") ||
+            n.contains("thanda") || n.contains("temperature") ||
+            n.contains("overheat") || n.contains("phone hot")
+        if (!heatContext && (
+                n.contains("cool") || n.contains("awesome") ||
+                n.contains("amazing") || n.contains("feature") ||
+                n.contains("suggestion") || n.contains("design") ||
+                n.contains("idea")
+            )
+        ) {
+            return CoolFeatures.coolTips()
+        }
+
         // ---- Cool features (briefing, details, usage, tips...) ----
         if (n.contains("briefing") || n.contains("brief batao") ||
             n.contains("good morning") || n.contains("subah ki khabar") ||
@@ -485,16 +502,19 @@ class Agent(private val context: Context) {
             return "SOS blink kar diya ⚡ (3 baar torch blink)"
         }
 
-        // Cooling: garam / heat / thanda / temperature questions.
+        // Cooling (THANDA): sirf asli heat wale sawal yahan aate hain.
+        // Bare "cool" yahan NAHI aata — cool matlab awesome, uska
+        // block upar hai (coolTips). "garam hai cool karo" garam
+        // word ki wajah se yahin pakda jata hai.
         if (
             words.any {
                 it in setOf(
                     "garam", "overheat", "overheating", "thanda"
                 )
             } ||
-            n.contains("phone cool") || n.contains("cool karo") ||
-            n.contains("make it cool") || n.contains("temperature") ||
-            n.contains("phone hot") || n.contains("bahut heat")
+            n.contains("temperature") ||
+            n.contains("phone hot") || n.contains("bahut heat") ||
+            n.contains("heat karo") || n.contains("heat kam")
         ) {
             return PhoneCoach.coolingAdvice(context, deviceInfo(context))
         }

@@ -333,6 +333,24 @@ object CoolFeatures {
         return tips[day % tips.size]
     }
 
+    /**
+     * "Phone ko cool banane ki tips do 😎" — cool matlab AWESOME
+     * (features + design), thanda NAHI. Ye list temperature wale
+     * cooling plan se alag hai.
+     */
+    fun coolTips(): String {
+        return "😎 Phone ko cool banane ki tips (features + design):\n\n" +
+            "🎨 Design badlo: Galaxy Themes se wallpaper + icons + clock style; Good Lock app (Galaxy Store) se One UI poora apne style me customize karo.\n" +
+            "⚡ Rocket feel: Display > Motion smoothness 120Hz rakho; Developer options me animation scale 0.5x kar do — phone turant tez lagega.\n" +
+            "🪟 Multitask cool: Recent apps me app ko upar swipe karo = split screen; Edge Panels me favourite apps/contacts pin karo.\n" +
+            "🤖 Automation: Modes and Routines me rules banao — charge par DND, raat ko Bedtime mode, ghar pahuchte hi Wi-Fi ON.\n" +
+            "🎮 Gaming mode: Game Booster me performance mode ON karo — heat aur DND auto-manage hoga.\n" +
+            "📸 Camera pro: power button double-tap = turant camera; night shots ke liye Expert RAW try karo.\n" +
+            "🔐 Private cool: Secure Folder me secrets; Quick Share se bina internet file bhejo.\n" +
+            "🔋 Style + thanda: Protect Battery 85% ON + unused apps Deep sleeping me — battery bhi smooth, phone bhi cool.\n\n" +
+            "💡 Aaj ka ek aur tip: " + tipOfDay()
+    }
+
     fun tipText(): String =
         "💡 Cool tip:\n\n${tipOfDay()}\n\n" +
             "Roz ek naya tip milega — kal phir \"ek cool tip do\" bolna."

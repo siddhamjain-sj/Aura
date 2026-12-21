@@ -886,6 +886,7 @@ class MainActivity : ComponentActivity() {
                     Text("Tap to run — fast help", color = Violet)
 
                     listOf(
+                        "Phone ko cool banane ki tips do 😎",
                         "Briefing do",
                         "Routines kholo",
                         "Ek cool tip do",
@@ -1665,12 +1666,24 @@ class MainActivity : ComponentActivity() {
                         color = Muted
                     )
 
+                    Text(
+                        "Manual tareeka (agar button kaam na kare): " +
+                            "home screen khaali jagah long-press → " +
+                            "Widgets → AURA → AURA Health drag karo.",
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+
                     Button(
                         onClick = {
-                            val pinned = runCatching {
-                                android.appwidget.AppWidgetManager
-                                    .getInstance(applicationContext)
-                                    .requestPinAppWidget(
+                            val awm = android.appwidget.AppWidgetManager
+                                .getInstance(applicationContext)
+                            val supported = runCatching {
+                                awm.isRequestPinAppWidgetSupported
+                            }.getOrDefault(false)
+                            val pinned = if (supported) {
+                                runCatching {
+                                    awm.requestPinAppWidget(
                                         android.content.ComponentName(
                                             applicationContext,
                                             AuraWidgetProvider::class.java
@@ -1678,12 +1691,20 @@ class MainActivity : ComponentActivity() {
                                         null,
                                         null
                                     )
-                            }.getOrDefault(false)
-                            testMessage = if (pinned) {
-                                "Widget pin request bhej di — home screen par Add dabao."
+                                }.getOrDefault(false)
                             } else {
-                                "Auto-pin nahi hua — home screen par long-press " +
-                                    "karke Widgets > AURA > AURA Health drag karo."
+                                false
+                            }
+                            testMessage = if (pinned) {
+                                "Widget pin request bhej di — " +
+                                    "home screen par Add dabao."
+                            } else {
+                                "Manual tareeka: Home screen par khaali " +
+                                    "jagah 2 second long-press karo → " +
+                                    "neeche 'Widgets' dabao → list me " +
+                                    "'AURA' dhoondho → 'AURA Health' ko " +
+                                    "home par drag karo. (Widget ab " +
+                                    "update me sahi register hua hai.)"
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -1866,12 +1887,16 @@ class MainActivity : ComponentActivity() {
                                         .putString("gemini_base", geminiBase.trim())
                                         .putString("gemini_model", geminiModel)
                                         .apply()
-                                    aiMessage = "Testing…"
+                                    aiMessage =
+                                        "Testing… (404 aaye to best model auto-dhoondhega)"
                                     lifecycleScope.launch {
                                         aiMessage =
                                             withContext(Dispatchers.IO) {
                                                 brain.testConnection()
                                             }
+                                        // Auto-detected model prefs me save
+                                        // hua hoga — naam UI me refresh karo
+                                        geminiModel = brain.aiModel()
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -1892,7 +1917,8 @@ class MainActivity : ComponentActivity() {
 
                             Text(
                                 "Key sirf is phone me save hoti hai, repo/GitHub me kabhi nahi jaati. " +
-                                    "429 quota aaye to AURA auto chhota model try karega.",
+                                    "429 quota ya puraana model (404) ho to AURA " +
+                                        "key ke available models me se sabse tez auto-chun lega.",
                                 color = Muted,
                                 fontSize = 12.sp
                             )

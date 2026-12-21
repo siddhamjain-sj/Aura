@@ -74,6 +74,35 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
 
+        <!-- Home-screen widget (Phone Health) -->
+        <receiver
+            android:name=".AuraWidgetProvider"
+            android:exported="true"
+            android:label="AURA Health">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/aura_widget_info"/>
+        </receiver>
+
+        <!-- Routines: boot reschedule + charging events -->
+        <receiver
+            android:name=".AuraReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED"/>
+                <action android:name="android.intent.action.BATTERY_CHANGED"/>
+            </intent-filter>
+        </receiver>
+
+        <!-- Daily routine alarms (explicit intents only) -->
+        <receiver
+            android:name=".RoutineAlarmReceiver"
+            android:exported="false"/>
+
         <activity
             android:name=".MainActivity"
             android:exported="true">

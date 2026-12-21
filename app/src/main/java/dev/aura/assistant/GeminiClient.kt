@@ -69,7 +69,12 @@ class GeminiClient(context: Context) {
 
     fun baseUrl(): String {
         val saved = prefs.getString("gemini_base", "")?.trim().orEmpty()
-        val raw = saved.ifEmpty { DEFAULT_BASE }
+        var raw = saved.ifEmpty { DEFAULT_BASE }.replace(" ", "")
+        if (!raw.startsWith("http://") && !raw.startsWith("https://")) {
+            raw = "https://$raw"
+        }
+        val modelsIdx = raw.indexOf("/models/")
+        if (modelsIdx > 0) raw = raw.substring(0, modelsIdx)
         return raw.trimEnd('/')
             .removeSuffix("/v1beta")
             .trimEnd('/')
@@ -92,47 +97,203 @@ class GeminiClient(context: Context) {
             throw GeminiException("Gemini API key missing hai.")
         }
 
-        val models = listOf(model(), FALLBACK_MODEL).distinct()
         var lastMessage = "AI jawab nahi de paya."
+        var lastCode = 0
+        val tried = mutableListOf<String>()
 
-        for ((index, modelName) in models.withIndex()) {
-            try {
+        suspend fun attempt(modelName: String): String? {
+            if (modelName.isBlank() || modelName in tried) return null
+            tried.add(modelName)
+            return try {
                 val text = withContext(Dispatchers.IO) {
                     streamOnce(modelName, history, input, onPartial)
                 }
-                if (text.isNotBlank()) return text
-                lastMessage = "AI se khali jawab aaya."
+                if (text.isNotBlank()) {
+                    text
+                } else {
+                    lastMessage = "AI se khali jawab aaya."
+                    null
+                }
             } catch (e: GeminiException) {
                 lastMessage = e.message ?: lastMessage
-                val retryable = e.code in setOf(0, 404, 429, 500, 503)
-                if (!retryable || index == models.lastIndex) {
-                    throw GeminiException(lastMessage, e.code)
-                }
-                // else: fall through to the faster/fallback model
+                lastCode = e.code
+                null
             } catch (e: IOException) {
                 lastMessage = "Network slow hai ya internet nahi hai."
-                if (index == models.lastIndex) {
-                    throw GeminiException(lastMessage, 0)
-                }
+                lastCode = 0
+                null
             }
         }
-        throw GeminiException(lastMessage)
+
+        val initial = listOf(
+            model(),
+            prefs.getString("gemini_detected_model", "")?.trim().orEmpty(),
+            FALLBACK_MODEL
+        ).filter { it.isNotBlank() }.distinct()
+
+        for (name in initial) {
+            attempt(name)?.let { return it }
+            if (lastCode !in setOf(0, 404, 429, 500, 503)) {
+                throw GeminiException(lastMessage, lastCode)
+            }
+        }
+
+        // 404 wala khaas case: chuna hua model retire ho gaya ho sakta
+        // hai (purane Gemini models band ho jate hain). Key ke
+        // available models list karke sabse tez wala auto-chuno.
+        if (lastCode == 404) {
+            val detected = withContext(Dispatchers.IO) {
+                runCatching { detectBestModel() }.getOrNull()
+            }
+            if (detected != null) {
+                attempt(detected)?.let { return it }
+            }
+            for (guess in GUESSES) {
+                attempt(guess)?.let { return it }
+                if (lastCode != 404) break
+            }
+        }
+
+        throw GeminiException(lastMessage, lastCode)
     }
 
-    /** Tiny non-streaming request used by the "Save & Test" button. */
-    suspend fun ping(): String {
+    /**
+     * "Save & Test" ke liye smart test: pehle chune hue model ko try
+     * karo, 404 aaye to key ke available models se sabse tez
+     * auto-detect karke use karo aur save kar do. Returns
+     * (workingModel, replyText).
+     */
+    suspend fun testSmart(): Pair<String, String> {
         if (!hasKey()) {
             throw GeminiException(
-                "Pehle API key daalo (System tab me). Key ke bina AI nahi chalega — local commands chalte rahenge."
+                "Pehle API key daalo (System tab me). Key ke bina AI nahi chalega \u2014 local commands chalte rahenge."
             )
         }
-        val reply = withContext(Dispatchers.IO) {
-            generateOnce(model(), emptyList(), "Reply with exactly: OK", 8)
+
+        var lastMessage = "Gemini se jawab nahi mila."
+        var lastCode = 0
+
+        val detected = withContext(Dispatchers.IO) {
+            runCatching { detectBestModel() }.getOrNull()
         }
-        if (reply.isBlank()) {
-            throw GeminiException("Gemini se khali jawab aaya.")
+
+        val candidates = (listOfNotNull(model(), detected, FALLBACK_MODEL) +
+            GUESSES).distinct().take(7)
+
+        for (name in candidates) {
+            try {
+                val reply = withContext(Dispatchers.IO) {
+                    generateOnce(name, emptyList(), "Reply with exactly: OK", 8)
+                }
+                if (reply.isBlank()) continue
+                prefs.edit().putString("gemini_model", name).apply()
+                return name to reply.trim()
+            } catch (e: GeminiException) {
+                lastMessage = e.message ?: lastMessage
+                lastCode = e.code
+                if (e.code !in setOf(0, 404, 429, 500, 503)) break
+            } catch (e: IOException) {
+                lastMessage = "Network slow hai ya internet nahi hai."
+                lastCode = 0
+            }
         }
-        return reply.trim()
+        throw GeminiException(lastMessage, lastCode)
+    }
+
+    /** Legacy tiny test kept for compatibility. */
+    suspend fun ping(): String = testSmart().second
+
+    /**
+     * Lists models available to this API key via GET /v1beta/models
+     * and picks the fastest text model (flash-lite > flash, newest
+     * version first). Saves it as gemini_detected_model.
+     * Blocking IO call.
+     */
+    private fun detectBestModel(): String? {
+        val models = listModels() ?: return null
+        var bestName: String? = null
+        var bestScore = Int.MIN_VALUE
+        for ((name, methods) in models) {
+            val score = rankModel(name, methods) ?: continue
+            if (score > bestScore) {
+                bestScore = score
+                bestName = name
+            }
+        }
+        if (bestName != null) {
+            prefs.edit()
+                .putString("gemini_detected_model", bestName)
+                .apply()
+        }
+        return bestName
+    }
+
+    private fun listModels(): List<Pair<String, List<String>>>? {
+        val url = "${baseUrl()}/v1beta/models"
+        val request = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", apiKey())
+            .get()
+            .build()
+        http.newCall(request).execute().use { response ->
+            val body = runCatching { response.body?.string() }
+                .getOrNull().orEmpty()
+            if (!response.isSuccessful) {
+                throw GeminiException(
+                    friendlyError(response.code, body),
+                    response.code
+                )
+            }
+            val arr = JSONObject(body).optJSONArray("models")
+                ?: return emptyList()
+            val out = mutableListOf<Pair<String, List<String>>>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val simple = obj.optString("name", "")
+                    .removePrefix("models/")
+                if (simple.isBlank()) continue
+                val methods = mutableListOf<String>()
+                val mArr = obj.optJSONArray("supportedGenerationMethods")
+                if (mArr != null) {
+                    for (j in 0 until mArr.length()) {
+                        methods.add(mArr.optString(j, ""))
+                    }
+                }
+                out.add(simple to methods)
+            }
+            return out
+        }
+    }
+
+    private fun rankModel(simple: String, methods: List<String>): Int? {
+        val n = simple.lowercase()
+        if (methods.isNotEmpty() && methods.none {
+                it.equals("generateContent", true) ||
+                    it.equals("streamGenerateContent", true)
+            }
+        ) {
+            return null
+        }
+        val blocked = listOf(
+            "embedding", "imagen", "veo", "tts", "audio",
+            "robotics", "aqua", "image"
+        )
+        if (blocked.any { n.contains(it) }) return null
+
+        var score = when {
+            n.contains("flash-lite") -> 300
+            n.contains("flash") -> 200
+            n.contains("pro") -> 50
+            else -> 100
+        }
+        val m = Regex("""gemini-(\d+)(?:\.(\d+))?""").find(n)
+        if (m != null) {
+            score += (m.groupValues[1].toIntOrNull() ?: 0) * 20
+            score += m.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
+        }
+        if (n.contains("nano")) score -= 50
+        if (n.contains("preview") || n.contains("exp")) score -= 30
+        return score
     }
 
     private fun systemPrompt(): String {
@@ -237,7 +398,7 @@ class GeminiClient(context: Context) {
             400 -> "Gemini ne request reject ki (400). Model ya key check karo. $detail"
             401, 403 ->
                 "API key sahi nahi lag rahi (HTTP $code). System tab me key dobara check karo."
-            404 -> "Ye model is key par nahi mila (404). System tab me doosra model chuno."
+            404 -> "Ye model is key par available nahi (404) \u2014 puraana model retire ho gaya hoga. Save & Test dabao, AURA available models me se sabse tez auto-chun lega."
             429 -> "Gemini free quota/limit abhi full hai (429). Thodi der ruko ya chhota model use karo — local tips turant milte rahenge."
             500, 503 -> "Gemini server abhi thoda busy hai (HTTP $code). Dobara try karo."
             else -> "Gemini error (HTTP $code). $detail"
@@ -323,6 +484,13 @@ class GeminiClient(context: Context) {
     companion object {
         const val DEFAULT_MODEL = "gemini-2.5-flash-lite"
         const val FALLBACK_MODEL = "gemini-2.5-flash"
+        val GUESSES = listOf(
+            "gemini-3-flash-lite",
+            "gemini-3.0-flash-lite",
+            "gemini-3-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-flash"
+        )
         const val DEFAULT_BASE = "https://generativelanguage.googleapis.com"
         val MODELS = listOf(
             "gemini-2.5-flash-lite" to "Fastest",
