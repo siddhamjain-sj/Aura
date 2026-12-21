@@ -179,8 +179,8 @@ object CoolFeatures {
                 UsageStatsManager.INTERVAL_DAILY,
                 begin,
                 end
-            )
-            if (stats.isNullOrEmpty()) {
+            ) ?: return "Pichle 24 ghante ka usage data nahi mila. Thodi der phone use karke phir try karo."
+            if (stats.isEmpty()) {
                 return "Pichle 24 ghante ka usage data nahi mila. Thodi der phone use karke phir try karo."
             }
 
