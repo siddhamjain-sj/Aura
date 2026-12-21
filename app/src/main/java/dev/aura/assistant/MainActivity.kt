@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private var refresh by mutableIntStateOf(0)
 
     private var nextEntryId = 1L
+    private var lastAssistantText = ""
     private val history = mutableListOf<ChatMessage>()
 
     private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
@@ -116,6 +117,17 @@ class MainActivity : ComponentActivity() {
         refresh++
         if (grants.values.any { it } && pendingPermission != null) {
             pendingPermission = null
+        }
+    }
+
+    private val microphonePermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            if (phase == Phase.Idle) listener.start()
+            if (settings.getBoolean("hands_free", false)) maybeResumeListening()
+        } else {
+            answer = "Microphone permission is needed for voice input."
         }
     }
 
@@ -142,6 +154,7 @@ class MainActivity : ComponentActivity() {
         }
         listener.onError = { message ->
             liveText = ""
+            listeningActive = false
             if (phase == Phase.Idle) {
                 answer = message
             }
@@ -188,6 +201,12 @@ class MainActivity : ComponentActivity() {
                 activeEntryId = -1L
                 val finalAnswer = (entries.lastOrNull { it.role == "assistant" }?.text ?: answer)
                 if (finalAnswer.isNotBlank()) {
+                    lastAssistantText = finalAnswer
+                }
+                val last = history.lastOrNull()
+                if (finalAnswer.isNotBlank() &&
+                    (last == null || last.role != "assistant" || last.content != finalAnswer.take(1200))
+                ) {
                     history += ChatMessage("assistant", finalAnswer.take(1200))
                     while (history.size > 24) history.removeAt(0)
                 }
@@ -263,7 +282,8 @@ class MainActivity : ComponentActivity() {
             main.postDelayed({
                 if (phase == Phase.Idle &&
                     settings.getBoolean("hands_free", false) &&
-                    !isFinishing
+                    !isFinishing &&
+                    hasPermission(this, Manifest.permission.RECORD_AUDIO)
                 ) {
                     listener.start()
                 }
@@ -275,14 +295,33 @@ class MainActivity : ComponentActivity() {
         val clean = text.trim()
         if (clean.isEmpty()) return
 
+        if (phase != Phase.Idle) return
+
+        // Ignore our own voice bleeding back into the microphone.
+        if (lastAssistantText.isNotBlank() &&
+            similarSpeech(clean, lastAssistantText)
+        ) {
+            maybeResumeListening()
+            return
+        }
+
         if (settings.getBoolean("wake_word", false) &&
             !LocalBrain.hasWakeWord(clean)
         ) {
-            listener.start()
+            maybeResumeListening()
             return
         }
 
         submit(clean)
+    }
+
+    private fun startListening() {
+        if (!hasPermission(this, Manifest.permission.RECORD_AUDIO)) {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        speaker.enabled = settings.getBoolean("voice", true)
+        listener.start()
     }
 
     private fun currentConfig(): LlmConfig {
@@ -689,9 +728,15 @@ class MainActivity : ComponentActivity() {
     private fun Assistant(info: DeviceInfo) {
         val listState = rememberLazyListState()
 
-        LaunchedEffect(entries.size) {
-            if (entries.isNotEmpty() && listState.layoutInfo.totalItemsCount > 4) {
-                runCatching { listState.animateScrollToItem(4) }
+        LaunchedEffect(entries.size, phase) {
+            if (entries.isNotEmpty()) {
+                val total = listState.layoutInfo.totalItemsCount
+                if (total > 0) {
+                    runCatching {
+                        val target = (total - 4).coerceIn(0, total - 1)
+                        listState.animateScrollToItem(target)
+                    }
+                }
             }
         }
 
@@ -754,9 +799,7 @@ class MainActivity : ComponentActivity() {
                                 if (listeningActive) {
                                     listener.stop()
                                 } else {
-                                    speaker.enabled =
-                                        settings.getBoolean("voice", true)
-                                    listener.start()
+                                    startListening()
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -889,7 +932,7 @@ class MainActivity : ComponentActivity() {
                                 if (listeningActive) {
                                     listener.stop()
                                 } else {
-                                    listener.start()
+                                    startListening()
                                 }
                             },
                             modifier = Modifier.weight(1f)

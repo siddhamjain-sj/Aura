@@ -105,24 +105,33 @@ object LlmClient {
                 val line = reader.readLine() ?: break
                 val trimmed = line.trim()
                 if (trimmed.isEmpty()) continue
-                if (!trimmed.startsWith("data:")) continue
-                val payload = trimmed.removePrefix("data:").trim()
-                if (payload == "[DONE]") break
-                if (payload.startsWith("{")) {
-                    parseChunk(payload, onDelta, onReasoning, content, reasoning, toolBuilders)
-                } else {
-                    parseTextChunk(trimmed, content, reasoning, onDelta, onReasoning)
+                if (trimmed.startsWith("data:")) {
+                    val payload = trimmed.removePrefix("data:").trim()
+                    if (payload == "[DONE]") break
+                    if (payload.startsWith("{")) {
+                        parseChunk(payload, onDelta, onReasoning, content, reasoning, toolBuilders)
+                    } else {
+                        parseTextChunk(trimmed, content, reasoning, onDelta, onReasoning)
+                    }
+                } else if (trimmed.startsWith("{")) {
+                    // Provider ignored stream=true and returned a plain JSON body.
+                    parseChunk(trimmed, onDelta, onReasoning, content, reasoning, toolBuilders)
                 }
             }
         }
 
         connection.disconnect()
 
+        val stamp = System.currentTimeMillis()
         return ChatMessage(
             role = "assistant",
             content = content.toString().trim(),
-            toolCalls = toolBuilders.toSortedMap().values.map {
-                ToolCall(it.id, it.name, it.args.toString())
+            toolCalls = toolBuilders.toSortedMap().values.mapIndexed { index, builder ->
+                ToolCall(
+                    id = builder.id.ifBlank { "call_${stamp}_$index" },
+                    name = builder.name,
+                    arguments = builder.args.toString()
+                )
             }.filter { it.name.isNotBlank() }
         )
     }
@@ -182,7 +191,7 @@ object LlmClient {
         val root = Json.parse(payload) as? Map<*, *> ?: return
         val choices = root["choices"] as? List<*> ?: return
         val choice = choices.firstOrNull() as? Map<*, *> ?: return
-        val delta = choice["delta"] as? Map<*, *> ?: return
+        val delta = (choice["delta"] ?: choice["message"]) as? Map<*, *> ?: return
 
         val reason = (delta["reasoning_content"] ?: delta["reasoning"]) as? String
         if (!reason.isNullOrEmpty()) {

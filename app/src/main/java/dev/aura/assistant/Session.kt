@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 enum class Phase { Idle, Thinking, Acting, Speaking }
 
@@ -23,9 +24,22 @@ data class LlmConfig(
     val history: List<ChatMessage> = emptyList()
 )
 
+internal fun normalizeSpeech(value: String): String {
+    return value.lowercase(Locale.ROOT)
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+}
+
+internal fun similarSpeech(first: String, second: String): Boolean {
+    val a = normalizeSpeech(first)
+    val b = normalizeSpeech(second)
+    if (a.isBlank() || b.isBlank()) return false
+    return a == b || a.contains(b) || b.contains(a)
+}
+
 /**
  * Splits streaming text into speakable sentences, so the assistant can start
- * talking before the full answer has arrived.
+ * talking before the whole answer has arrived.
  */
 internal class SentenceStream(
     private val onSentence: (String) -> Unit
@@ -94,7 +108,7 @@ internal object Narrator {
                 }
                 else -> "Adjusting the volume."
             }
-            "media_control" -> when (text(args, "action").lowercase()) {
+            "media_control" -> when (text(args, "action").lowercase(Locale.ROOT)) {
                 "play" -> "Resuming playback."
                 "pause" -> "Pausing playback."
                 "next" -> "Skipping ahead."
@@ -111,7 +125,7 @@ internal object Narrator {
             "set_alarm" -> {
                 val hour = number(args, "hour") ?: 7
                 val minute = number(args, "minute") ?: 0
-                "Setting an alarm for ${String.format(java.util.Locale.US, "%02d:%02d", hour, minute)}."
+                "Setting an alarm for ${String.format(Locale.US, "%02d:%02d", hour, minute)}."
             }
             "add_note" -> "Noting that down."
             "list_notes" -> "Pulling up your notes."
@@ -186,17 +200,20 @@ class Session(
     private val main = Handler(Looper.getMainLooper())
 
     private var job: Job? = null
-    private var completed = false
+    private var generation = 0
+    private var completed = true
     private var awaitingIdle = false
-    private var contentSeen = false
     private val toolResults = mutableListOf<ToolResult>()
+
+    @Volatile
+    private var contentSeen = false
 
     init {
         speaker.onIdle = {
             main.post {
                 if (awaitingIdle && !completed) {
                     awaitingIdle = false
-                    completeTurn()
+                    completeTurn(generation)
                 }
             }
         }
@@ -209,6 +226,7 @@ class Session(
         job?.cancel()
         speaker.stop()
 
+        val gen = ++generation
         completed = false
         awaitingIdle = false
         contentSeen = false
@@ -216,7 +234,7 @@ class Session(
 
         job = scope.launch {
             try {
-                callbacks.onPhase(Phase.Thinking)
+                emitPhase(gen, Phase.Thinking)
 
                 val shortcut = agent.shortcutFor(text)
                 val plan = when {
@@ -225,30 +243,33 @@ class Session(
                     else -> LocalBrain.plan(text, agent)
                 }
 
+                if (gen != generation) return@launch
+
                 when {
                     shortcut != null -> {
                         if (plan != null) {
-                            runLocalPlan(plan)
+                            runLocalPlan(gen, plan)
                         } else {
-                            fallbackReply("I couldn't run that shortcut: $shortcut")
+                            fallbackReply(gen, "I couldn't run that shortcut: $shortcut")
                         }
                     }
-                    config.enabled -> llmTurn(text, config)
-                    plan != null -> runLocalPlan(plan)
-                    else -> fallbackReply(LocalBrain.unknown())
+                    config.enabled -> llmTurn(gen, text, config)
+                    plan != null -> runLocalPlan(gen, plan)
+                    else -> fallbackReply(gen, LocalBrain.unknown())
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                fallbackReply("Something went wrong: ${e.message ?: "unknown error"}")
+                fallbackReply(gen, "Something went wrong: ${e.message ?: "unknown error"}")
             }
-            finishTurn()
+            finishTurn(gen)
         }
     }
 
     /** Barge-in: stop speaking, drop the current turn. */
     fun cancel() {
         completed = true
+        generation++
         job?.cancel()
         job = null
         awaitingIdle = false
@@ -263,104 +284,123 @@ class Session(
 
     // ---------- turn completion ----------
 
-    private fun finishTurn() {
-        if (completed) return
+    private fun finishTurn(gen: Int) {
+        if (completed || gen != generation) return
         if (speaker.enabled && speaker.isBusy) {
             awaitingIdle = true
             main.postDelayed({
-                if (!completed) {
+                if (gen == generation && !completed && awaitingIdle) {
                     awaitingIdle = false
-                    completeTurn()
+                    completeTurn(gen)
                 }
             }, 20000)
         } else {
-            completeTurn()
+            completeTurn(gen)
         }
     }
 
-    private fun completeTurn() {
-        if (completed) return
+    private fun completeTurn(gen: Int) {
+        if (completed || gen != generation) return
         completed = true
+        awaitingIdle = false
         callbacks.onPhase(Phase.Idle)
         callbacks.onDone(toolResults.toList())
     }
 
-    // ---------- callbacks ----------
+    // ---------- scoped emitters ----------
 
-    private fun setPhase(phase: Phase) {
-        main.post { callbacks.onPhase(phase) }
+    private fun emitPhase(gen: Int, phase: Phase) {
+        if (gen != generation) return
+        main.post { if (gen == generation) callbacks.onPhase(phase) }
     }
 
-    private fun postAnswer(text: String) {
-        main.post { callbacks.onAnswer(text) }
+    private fun emitAnswer(gen: Int, text: String) {
+        if (gen != generation) return
+        main.post { if (gen == generation) callbacks.onAnswer(text) }
     }
 
-    private fun postStep(text: String) {
-        main.post { callbacks.onStep(text) }
+    private fun emitStep(gen: Int, text: String) {
+        if (gen != generation) return
+        main.post { if (gen == generation) callbacks.onStep(text) }
     }
 
-    private fun postReasoning(delta: String) {
-        main.post { callbacks.onReasoning(delta) }
+    private fun emitReasoning(gen: Int, delta: String) {
+        if (gen != generation) return
+        main.post { if (gen == generation) callbacks.onReasoning(delta) }
     }
 
     // ---------- speech ----------
 
-    private fun speakSentence(sentence: String) {
-        speaker.speak(sentence, flush = false)
-    }
-
-    private fun speakText(text: String) {
-        val stream = SentenceStream { sentence -> speakSentence(sentence) }
+    private fun speakText(gen: Int, text: String) {
+        val stream = SentenceStream { sentence ->
+            if (gen == generation) speaker.speak(sentence)
+        }
         stream.feed(text)
         stream.finish()
     }
 
-    private fun fallbackReply(text: String) {
-        setPhase(Phase.Speaking)
-        postAnswer(text)
-        speakText(text)
+    private fun fallbackReply(gen: Int, text: String) {
+        if (gen != generation) return
+        emitPhase(gen, Phase.Speaking)
+        emitAnswer(gen, text)
+        speakText(gen, text)
     }
 
     // ---------- local brain ----------
 
-    private suspend fun runLocalPlan(plan: LocalPlan) {
+    private suspend fun runLocalPlan(gen: Int, plan: LocalPlan) {
         if (plan.steps.isEmpty()) {
             val reply = plan.reply ?: LocalBrain.unknown()
-            fallbackReply(reply)
+            fallbackReply(gen, reply)
             return
         }
 
         val steps = plan.steps
         val display = mutableListOf<String>()
         val firstLine = "${plan.acknowledgement} ${steps.first().narration}"
-        setPhase(Phase.Speaking)
-        postAnswer(firstLine)
-        speakSentence(firstLine)
+        emitPhase(gen, Phase.Speaking)
+        emitAnswer(gen, firstLine)
+        speaker.speak(firstLine)
 
         for ((index, step) in steps.withIndex()) {
-            setPhase(Phase.Acting)
+            if (gen != generation) return
+            emitPhase(gen, Phase.Acting)
+
+            val narration = step.narration
             if (index > 0) {
-                postStep(step.narration)
-                speakSentence(step.narration)
+                emitStep(gen, narration)
+                speaker.speak(narration)
             } else {
-                postStep(step.narration)
+                emitStep(gen, narration)
             }
 
             val args = parseArguments(step.call.arguments)
             val result = withContext(Dispatchers.IO) {
                 agent.runTool(step.call.name, args)
             }
+            if (gen != generation) return
+
             toolResults.add(result)
             display.add(result.display)
-            postAnswer(display.joinToString("\n\n"))
-            postStep(result.display)
+            if (!similarSpeech(result.display, narration)) {
+                emitStep(gen, result.display)
+            }
+            emitAnswer(gen, (listOf(firstLine) + display).joinToString("\n\n"))
+
+            if (result.spoken.isNotBlank() &&
+                !similarSpeech(result.spoken, narration) &&
+                !similarSpeech(result.spoken, result.display)
+            ) {
+                speaker.speak(result.spoken)
+            }
         }
-        setPhase(Phase.Speaking)
+
+        emitPhase(gen, Phase.Speaking)
     }
 
     // ---------- streaming cloud brain ----------
 
-    private suspend fun llmTurn(text: String, config: LlmConfig) {
+    private suspend fun llmTurn(gen: Int, text: String, config: LlmConfig) {
         val messages = mutableListOf(
             ChatMessage("system", LlmClient.systemPrompt(config.locale, config.history)),
             ChatMessage("user", LlmClient.userPrompt(text, config.verbose))
@@ -372,7 +412,9 @@ class Session(
         var failure: Exception? = null
 
         while (rounds < MAX_ROUNDS) {
+            if (gen != generation) return
             rounds++
+
             if (rounds == 1) {
                 val ack = if (config.verbose) {
                     "Let me think about that."
@@ -382,8 +424,13 @@ class Session(
                 speaker.speak(ack, flush = true)
             }
 
-            val stream = SentenceStream { sentence -> speakSentence(sentence) }
+            emitPhase(gen, Phase.Thinking)
+
+            val stream = SentenceStream { sentence ->
+                if (gen == generation) speaker.speak(sentence)
+            }
             val full = StringBuilder()
+            var roundContent = false
 
             val assistant = try {
                 withContext(Dispatchers.IO) {
@@ -393,14 +440,17 @@ class Session(
                         tools = agent.llmTools(),
                         reasoningEffort = effort,
                         onDelta = { delta ->
-                            full.append(delta)
-                            contentSeen = true
-                            postAnswer(full.toString())
-                            setPhase(Phase.Speaking)
-                            stream.feed(delta)
+                            if (gen == generation) {
+                                full.append(delta)
+                                roundContent = true
+                                contentSeen = true
+                                emitAnswer(gen, full.toString())
+                                emitPhase(gen, Phase.Speaking)
+                                stream.feed(delta)
+                            }
                         },
                         onReasoning = { delta ->
-                            if (config.verbose) postReasoning(delta)
+                            if (config.verbose) emitReasoning(gen, delta)
                         }
                     )
                 }
@@ -411,7 +461,10 @@ class Session(
                 break
             }
 
+            if (gen != generation) return
             stream.finish()
+
+            if (roundContent) contentSeen = true
 
             val content = full.toString().trim()
             if (content.isNotEmpty()) finalText = content
@@ -421,11 +474,10 @@ class Session(
                 if (content.isEmpty() && finalText.isEmpty()) {
                     val plan = LocalBrain.plan(text, agent)
                     if (plan != null) {
-                        runLocalPlan(plan)
+                        runLocalPlan(gen, plan)
                         return
                     }
-                    val fallback = "I'm here, but I didn't get a reply. Say that again?"
-                    fallbackReply(fallback)
+                    fallbackReply(gen, "I'm here, but I didn't get a reply. Say that again?")
                     return
                 }
                 break
@@ -434,18 +486,26 @@ class Session(
             messages.add(assistant)
 
             for (call in calls) {
+                if (gen != generation) return
                 val args = parseArguments(call.arguments)
                 val narration = Narrator.describe(call.name, args)
 
-                setPhase(Phase.Acting)
-                postStep(narration)
-                if (!contentSeen) speakSentence(narration)
+                emitPhase(gen, Phase.Acting)
+                emitStep(gen, narration)
+                if (!roundContent) {
+                    speaker.speak(narration)
+                    roundContent = true
+                }
 
                 val result = withContext(Dispatchers.IO) {
                     agent.runTool(call.name, args)
                 }
+                if (gen != generation) return
+
                 toolResults.add(result)
-                postStep(result.display)
+                if (!similarSpeech(result.display, narration)) {
+                    emitStep(gen, result.display)
+                }
 
                 messages.add(
                     ChatMessage(
@@ -462,20 +522,21 @@ class Session(
                     }
                     append(result.display)
                 }
-                postAnswer(display)
+                emitAnswer(gen, display)
             }
-
-            setPhase(Phase.Thinking)
         }
+
+        if (gen != generation) return
 
         if (failure != null) {
             val plan = LocalBrain.plan(text, agent)
             if (plan != null) {
-                runLocalPlan(plan)
+                runLocalPlan(gen, plan)
                 return
             }
-            val reason = shortError(failure!!)
+            val reason = shortError(failure)
             fallbackReply(
+                gen,
                 "I couldn't reach my cloud brain right now ($reason). " +
                     "Local commands still work."
             )
@@ -486,7 +547,7 @@ class Session(
             finalText = toolResults.last().spoken
         }
 
-        if (finalText.isNotBlank()) postAnswer(finalText)
+        if (finalText.isNotBlank()) emitAnswer(gen, finalText)
     }
 
     private fun shortError(e: Exception): String {
