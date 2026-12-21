@@ -26,6 +26,38 @@ object LlmClient {
         onDelta: (String) -> Unit,
         onReasoning: (String) -> Unit
     ): ChatMessage {
+        return try {
+            chatOnce(config, messages, tools, reasoningEffort, onDelta, onReasoning)
+        } catch (e: IllegalStateException) {
+            val message = e.message ?: ""
+            val toolRejected = message.contains("HTTP 400") &&
+                (message.contains("tool", ignoreCase = true) ||
+                    message.contains("function", ignoreCase = true))
+            if (tools.isNotEmpty() && toolRejected) {
+                // Some OpenAI-compatible providers reject the tools schema.
+                // Answer without tools instead of failing the turn.
+                chatOnce(
+                    config,
+                    messages,
+                    emptyList(),
+                    reasoningEffort,
+                    onDelta,
+                    onReasoning
+                )
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun chatOnce(
+        config: LlmConfig,
+        messages: List<ChatMessage>,
+        tools: List<Map<String, Any?>>,
+        reasoningEffort: String,
+        onDelta: (String) -> Unit,
+        onReasoning: (String) -> Unit
+    ): ChatMessage {
         val url = endpoint(config.baseUrl)
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
