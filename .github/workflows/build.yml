@@ -78,7 +78,12 @@ jobs:
               lines = []
           errs = [l for l in lines if l.startswith('e: ')][:25]
           if not errs:
-              errs = ['Build failed; no e: lines found'] + [l for l in lines if 'FAILED' in l or 'error:' in l][:8]
+              errs = ['Build failed; no e: lines found']
+              for marker in ('What went wrong', 'Execution failed', 'FAILED', 'issues were found'):
+                  idx = next((i for i, l in enumerate(lines) if marker in l), None)
+                  if idx is not None:
+                      errs += lines[idx:idx + 18]
+                      break
           for l in errs:
               msg = l.replace('%', '%25')[:450]
               m = re.search(r'/([^/]+\.kt):(\d+)', l)
