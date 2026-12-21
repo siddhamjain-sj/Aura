@@ -49,6 +49,10 @@ private fun jsonRoundTrip() {
 
     check("json invalid returns null-ish", Json.parse("not json") == null)
     check("json empty string", Json.parse("").let { it == null })
+    check("json broken object", Json.parse("{\"a\":}") == null)
+    check("json truncated array", Json.parse("[1,2,") == null)
+    check("json bare literal", Json.parse("true") == true)
+    check("json string value", Json.parse("\"hello\"") == "hello")
 
     val numbers = Json.stringify(Json.obj("d" to 2.5, "i" to 3L, "n" to Double.NaN))
     val numbersBack = Json.parse(numbers) as Map<*, *>

@@ -13,11 +13,15 @@ object Json {
     }
 
     fun parse(text: String): Any? {
-        val reader = Reader(text)
-        reader.skipWhitespace()
-        val value = reader.readValue()
-        reader.skipWhitespace()
-        return value
+        return try {
+            val reader = Reader(text)
+            reader.skipWhitespace()
+            val value = reader.readValue()
+            reader.skipWhitespace()
+            value
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun stringify(value: Any?): String {
