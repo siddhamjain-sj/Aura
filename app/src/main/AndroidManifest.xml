@@ -23,6 +23,10 @@
          Lets AURA name the apps that keep the phone hot. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
 
+    <!-- Routines: re-arm alarms after reboot + routine notifications -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
     <uses-feature
         android:name="android.hardware.camera.flash"
         android:required="false"/>

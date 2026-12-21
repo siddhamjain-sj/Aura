@@ -82,19 +82,39 @@ temperature + thermal status, then gives:
   permission likewise)
 - **"Torch blink karo" / SOS** — torch blinks 3 times
 
+## Widgets, Chat & Routines (1.3) ✨
+
+- **Home-screen widget (#1)** — Phone Health score with progress
+  bar, free storage, battery and temperature on your Samsung home
+  screen; tap to open AURA. Pin it from the Routines tab button or
+  long-press home screen → Widgets → AURA. Refreshes every 30 min,
+  on app open, and after reboot.
+- **Chat bubbles (#3)** — the Assistant tab is now a real chat:
+  your messages on the right (cyan→violet), AURA replies on the
+  left with source/time meta, live streaming into the bubble, and
+  **Copy / Share / Speak** buttons plus the Open-in-Settings button
+  on every reply. History survives rotation; Clear chat resets it.
+- **Routines (#5)** — new Routines tab (also by voice/text:
+  *"charge full alert on karo"*, *"raat ko dnd lagao"*,
+  *"subah briefing lagao"*, *"routines kholo"*):
+  - 🔋 **Charge-full alert** — at 100% plugged, AURA speaks
+    "Battery full hai" + sends a notification
+  - 🌙 **Night DND** — daily 22:00 ON / 07:00 OFF (one-time DND
+    permission; AURA opens that page and reminds you via
+    notification if it's missing)
+  - ☀️ **Morning briefing** — daily 08:00 notification with
+    battery/storage/health/tip, spoken when possible
+  Daily alarms re-arm after reboot (boot receiver). Each routine
+  has an instant **test button** in the Routines tab.
+
 ## Suggestions roadmap (next cool upgrades)
 
-Ideas ready to build next, pick any:
-
-1. **Home-screen widget** — health score + storage + temp on the
-   Samsung home screen, tap to open AURA
+1. ✅ ~~Home-screen widget~~ (done in 1.3)
 2. **Floating bubble** — a small Aura orb overlay you can tap from
    any app (needs "Display over other apps" permission)
-3. **Chat bubbles** — full conversation history instead of one
-   answer box, with copy/share buttons per reply
+3. ✅ ~~Chat bubbles~~ (done in 1.3)
 4. **Gemini Vision** — "ye kya hai" camera scan: photo lo, AI batayega
-5. **Routines** — "charge full hone par bolo", "raat ko DND" style
-   automations (Modes & Routines tap-open + local checks)
+5. ✅ ~~Routines~~ (done in 1.3)
 6. **Gaming mode** — brightness/DND saver preset in one tap
 7. **App shortcuts grid** — favourite apps as big tap cards on home tab
 
@@ -126,7 +146,7 @@ Sources are now checked in — the GitHub Actions workflow
 (`.github/workflows/build.yml`) builds them directly:
 
 - Push to `main` (or run **Actions → Build AURA Android** manually)
-- Download **AURA-1.1-Fast-APK** from the workflow artifacts
+- Download **AURA-1.3-Widgets-APK** from the workflow artifacts
 - Install on your Samsung phone (allow install from browser/files)
 
 Local build (needs JDK 17 + Android SDK 36):

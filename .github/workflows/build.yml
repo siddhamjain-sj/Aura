@@ -91,7 +91,7 @@ jobs:
       - name: Upload AURA APK
         uses: actions/upload-artifact@v7
         with:
-          name: AURA-1.2-Cool-APK
+          name: AURA-1.3-Widgets-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

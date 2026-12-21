@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,14 @@ private val Cyan = Color(0xFF70E4FF)
 private val Mint = Color(0xFF68EDBA)
 private val Muted = Color(0xFFA6B2C3)
 private val Violet = Color(0xFFB7A4FF)
+
+/** One chat bubble. meta == "streaming" marks the live AI bubble. */
+data class ChatMessage(
+    val fromUser: Boolean,
+    val text: String,
+    val meta: String = "",
+    val openAction: String? = null
+)
 
 private object ScanState {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -90,6 +101,51 @@ class MainActivity : ComponentActivity() {
 
     /** SettingsNavigator token from the last answer, if any. */
     private var pendingOpen by mutableStateOf<String?>(null)
+
+    /** Chat history (suggestion #3) — user + assistant bubbles. */
+    private var chat by mutableStateOf<List<ChatMessage>>(emptyList())
+
+    private fun pushUserMessage(text: String) {
+        chat = (chat + ChatMessage(true, text)).takeLast(60)
+    }
+
+    private fun pushAssistantMessage(
+        text: String,
+        meta: String = "",
+        openAction: String? = null
+    ) {
+        chat = (chat + ChatMessage(false, text, meta, openAction))
+            .takeLast(60)
+    }
+
+    /** Live streaming bubble: update the trailing "streaming" msg. */
+    private fun updateStreamingMessage(text: String) {
+        val last = chat.lastOrNull()
+        chat = if (last != null && !last.fromUser &&
+            last.meta == "streaming"
+        ) {
+            chat.dropLast(1) +
+                ChatMessage(false, text, "streaming", null)
+        } else {
+            chat + ChatMessage(false, text, "streaming", null)
+        }
+    }
+
+    private fun finishStreamingMessage(
+        text: String,
+        meta: String,
+        openAction: String?
+    ) {
+        val last = chat.lastOrNull()
+        chat = if (last != null && !last.fromUser &&
+            last.meta == "streaming"
+        ) {
+            chat.dropLast(1) +
+                ChatMessage(false, text, meta, openAction)
+        } else {
+            chat + ChatMessage(false, text, meta, openAction)
+        }
+    }
 
     private var command by mutableStateOf("")
     private var tab by mutableIntStateOf(0)
@@ -136,6 +192,41 @@ class MainActivity : ComponentActivity() {
         agent = Agent(applicationContext)
         brain = AuraBrain(applicationContext, agent)
 
+        // Routines dobara arm karo (reboot ke baad bhi alarms lagte rahe)
+        runCatching {
+            RoutineScheduler.rescheduleAll(applicationContext)
+        }
+
+        // Chat history rotation par bachi rahe (size capped hai)
+        if (savedInstanceState != null) {
+            val count = savedInstanceState.getInt("chat_count", 0)
+            if (count > 0) {
+                val restored = mutableListOf<ChatMessage>()
+                for (i in 0 until count) {
+                    restored.add(
+                        ChatMessage(
+                            fromUser = savedInstanceState.getBoolean(
+                                "chat_$i-user",
+                                false
+                            ),
+                            text = savedInstanceState.getString(
+                                "chat_$i-text",
+                                ""
+                            ) ?: "",
+                            meta = savedInstanceState.getString(
+                                "chat_$i-meta",
+                                ""
+                            ) ?: "",
+                            openAction = savedInstanceState.getString(
+                                "chat_$i-open"
+                            )
+                        )
+                    )
+                }
+                chat = restored.takeLast(60)
+            }
+        }
+
         runCatching {
             Shizuku.addRequestPermissionResultListener(
                 shizukuPermissionListener
@@ -171,11 +262,21 @@ class MainActivity : ComponentActivity() {
         outState.putString("command", command)
         outState.putInt("tab", tab)
         outState.putString("answer", answer)
+        val snapshot = chat.takeLast(60)
+        outState.putInt("chat_count", snapshot.size)
+        snapshot.forEachIndexed { index, msg ->
+            outState.putBoolean("chat_$index-user", msg.fromUser)
+            outState.putString("chat_$index-text", msg.text.take(4000))
+            outState.putString("chat_$index-meta", msg.meta)
+            outState.putString("chat_$index-open", msg.openAction)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         refresh++
+        // Home-screen widget bhi fresh ho jaye
+        AuraWidgetProvider.refreshAll(applicationContext)
     }
 
     override fun onDestroy() {
@@ -232,18 +333,24 @@ class MainActivity : ComponentActivity() {
         answerMeta = ""
         answer = "Thinking…"
 
+        pushUserMessage(current)
+        command = ""
+
         val mainHandler = Handler(Looper.getMainLooper())
 
         lifecycleScope.launch {
             try {
                 // Local commands/coach answer instantly; anything
-                // else streams from Gemini token-by-token into the
-                // answer box (posted to the main thread for Compose).
+                // else streams from Gemini token-by-token into a
+                // live chat bubble (posted to the main thread).
                 val result = brain.respond(
                     current,
                     onPartial = { partial ->
                         mainHandler.post {
-                            if (partial.isNotBlank()) answer = partial
+                            if (partial.isNotBlank()) {
+                                answer = partial
+                                updateStreamingMessage(partial)
+                            }
                         }
                     }
                 )
@@ -252,6 +359,15 @@ class MainActivity : ComponentActivity() {
                 answerMeta = result.source
                 if (result.openAction != null) {
                     pendingOpen = result.openAction
+                }
+                finishStreamingMessage(
+                    result.text,
+                    result.source,
+                    result.openAction
+                )
+
+                if (result.tabRequest >= 0) {
+                    tab = result.tabRequest
                 }
 
                 if (result.scanRequested) {
@@ -268,13 +384,16 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             } catch (e: CancellationException) {
+                finishStreamingMessage("Cancelled.", "Error", null)
                 answer = "Cancelled."
                 throw e
             } catch (e: Exception) {
-                answer = "Something failed: ${e.message}. " +
+                val msg = "Something failed: ${e.message}. " +
                     "Local commands try karo: storage, cool karo, " +
                     "phone status — ye hamesha turant chalte hain."
+                answer = msg
                 answerMeta = "Error"
+                finishStreamingMessage(msg, "Error", null)
             } finally {
                 isThinking = false
             }
@@ -381,6 +500,7 @@ class MainActivity : ComponentActivity() {
                         "AURA",
                         "Storage",
                         "Memory",
+                        "Routines",
                         "System"
                     ).forEachIndexed { index, label ->
                         NavigationBarItem(
@@ -389,7 +509,7 @@ class MainActivity : ComponentActivity() {
                             icon = {
                                 Text(
                                     listOf(
-                                        "◉", "▤", "◇", "⚙"
+                                        "◉", "▤", "◇", "↻", "⚙"
                                     )[index],
                                     fontSize = 21.sp
                                 )
@@ -421,7 +541,8 @@ class MainActivity : ComponentActivity() {
                     0 -> Assistant(info)
                     1 -> Storage(info)
                     2 -> Memory()
-                    3 -> SystemPage(info)
+                    3 -> RoutinesPage(info)
+                    4 -> SystemPage(info)
                 }
             }
         }
@@ -579,50 +700,84 @@ class MainActivity : ComponentActivity() {
             item {
                 Panel {
                     Text(
-                        "ASSISTANT",
+                        "CHAT 💬",
                         color = Cyan,
                         fontSize = 12.sp
                     )
 
-                    Text(
-                        answer,
-                        fontSize = 17.sp,
-                        lineHeight = 25.sp
-                    )
-
-                    if (answerMeta.isNotBlank()) {
+                    // ---- Chat bubbles (suggestion #3) ----
+                    if (chat.isEmpty()) {
                         Text(
-                            answerMeta,
-                            color = Mint,
-                            fontSize = 12.sp
+                            answer,
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp
                         )
+                    } else {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(10.dp)
+                        ) {
+                            chat.forEach { message ->
+                                ChatBubbleView(
+                                    message = message,
+                                    onOpenSettings = { token ->
+                                        val opened =
+                                            SettingsNavigator.open(
+                                                this@MainActivity,
+                                                token
+                                            )
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            if (opened) {
+                                                "Settings khul gaya hai"
+                                            } else {
+                                                "Settings auto nahi khula"
+                                            },
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    onSpeak = { textToSpeak ->
+                                        if (speechReady) {
+                                            tts?.speak(
+                                                textToSpeak.take(350),
+                                                TextToSpeech.QUEUE_FLUSH,
+                                                null,
+                                                "aura_bubble"
+                                            )
+                                        } else {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Voice abhi ready nahi hai",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement =
+                                Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    chat = emptyList()
+                                    answer = "Chat saaf ho gayi. " +
+                                        "Naya sawal likho!"
+                                    answerMeta = ""
+                                }
+                            ) {
+                                Text("Clear chat", color = Muted)
+                            }
+                        }
                     }
 
                     if (isThinking) {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth()
                         )
-                    }
-
-                    val openToken = pendingOpen
-                    if (openToken != null) {
-                        Button(
-                            onClick = {
-                                val opened = SettingsNavigator.open(
-                                    this@MainActivity,
-                                    openToken
-                                )
-                                pendingOpen = null
-                                answer = if (opened) {
-                                    answer + "\n\n➜ Settings khul gaya hai — wahan se step follow karo."
-                                } else {
-                                    answer + "\n\nSettings auto nahi khula — Settings app me jaake wahi page dhoondho."
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(SettingsNavigator.buttonLabel(openToken))
-                        }
                     }
 
                     OutlinedTextField(
@@ -732,6 +887,7 @@ class MainActivity : ComponentActivity() {
 
                     listOf(
                         "Briefing do",
+                        "Routines kholo",
                         "Ek cool tip do",
                         "Phone details batao",
                         "Aaj ka usage batao",
@@ -1250,6 +1406,297 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text("Forget")
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun RoutinesPage(info: DeviceInfo) {
+        val routinePrefs = RoutineScheduler.prefs(applicationContext)
+
+        var chargeFull by remember {
+            mutableStateOf(
+                routinePrefs.getBoolean(
+                    RoutineScheduler.KEY_CHARGE_FULL,
+                    false
+                )
+            )
+        }
+        var nightDnd by remember {
+            mutableStateOf(
+                routinePrefs.getBoolean(
+                    RoutineScheduler.KEY_NIGHT_DND,
+                    false
+                )
+            )
+        }
+        var morningBrief by remember {
+            mutableStateOf(
+                routinePrefs.getBoolean(
+                    RoutineScheduler.KEY_MORNING_BRIEF,
+                    false
+                )
+            )
+        }
+        var testMessage by remember { mutableStateOf("") }
+
+        fun askNotifications() {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                !hasPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
+            ) {
+                permissions.launch(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+                )
+            }
+        }
+
+        val policyGranted = remember(refresh) {
+            runCatching {
+                val nm = getSystemService(
+                    android.app.NotificationManager::class.java
+                )
+                nm?.isNotificationPolicyAccessGranted ?: false
+            }.getOrDefault(false)
+        }
+
+        LazyColumn(
+            contentPadding = PaddingValues(vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(15.dp)
+        ) {
+            item {
+                Heading(
+                    "Routines",
+                    "Ek baar ON karo — AURA khud dhyaan rakhega, " +
+                        "reboot ke baad bhi"
+                )
+            }
+
+            item {
+                Panel {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("🔋 Charge-full alert")
+
+                        Switch(
+                            checked = chargeFull,
+                            onCheckedChange = { enabled ->
+                                chargeFull = enabled
+                                routinePrefs.edit()
+                                    .putBoolean(
+                                        RoutineScheduler.KEY_CHARGE_FULL,
+                                        enabled
+                                    ).apply()
+                                if (enabled) {
+                                    RoutineScheduler.ensureChannel(
+                                        applicationContext
+                                    )
+                                    askNotifications()
+                                }
+                            }
+                        )
+                    }
+
+                    Text(
+                        "Battery 100% + charging ho to AURA bolega " +
+                            "\"Battery full hai\" aur notification bhejega. " +
+                            "Battery: ${info.battery}%",
+                        color = Muted
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            RoutineNotifier.notifyText(
+                                applicationContext,
+                                3101,
+                                "Battery full hai 🔋",
+                                "Ye test alert hai — battery 100% hone par " +
+                                    "bilkul aisa hi bolega.",
+                                speak = "Battery full ho gayi hai. " +
+                                    "Charger nikaal lo."
+                            )
+                            testMessage =
+                                "Test alert bhej diya — notification aur awaaz check karo."
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Abhi test karo")
+                    }
+                }
+            }
+
+            item {
+                Panel {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("🌙 Night DND")
+
+                        Switch(
+                            checked = nightDnd,
+                            onCheckedChange = { enabled ->
+                                nightDnd = enabled
+                                RoutineScheduler.setNightDnd(
+                                    applicationContext,
+                                    enabled
+                                )
+                                if (enabled) askNotifications()
+                            }
+                        )
+                    }
+
+                    Text(
+                        "Roz raat 10:00 baje Do Not Disturb ON, " +
+                            "subah 7:00 baje auto OFF. Neend bina " +
+                            "pareshani ke 😴",
+                        color = Muted
+                    )
+
+                    if (!policyGranted) {
+                        Text(
+                            "DND ke liye ek permission chahiye — " +
+                                "neeche button se page khulega, " +
+                                "wahan AURA ko ON karo.",
+                            color = Violet
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    startActivity(
+                                        Intent(
+                                            "android.settings." +
+                                                "NOTIFICATION_POLICY_ACCESS_SETTINGS"
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("DND permission kholo")
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            lifecycleScope.launch {
+                                testMessage =
+                                    withContext(Dispatchers.IO) {
+                                        CoolFeatures.doNotDisturb(
+                                            applicationContext,
+                                            true
+                                        )
+                                    }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Abhi DND on karke dekho")
+                    }
+                }
+            }
+
+            item {
+                Panel {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("☀️ Morning briefing")
+
+                        Switch(
+                            checked = morningBrief,
+                            onCheckedChange = { enabled ->
+                                morningBrief = enabled
+                                RoutineScheduler.setMorningBriefing(
+                                    applicationContext,
+                                    enabled
+                                )
+                                if (enabled) askNotifications()
+                            }
+                        )
+                    }
+
+                    Text(
+                        "Roz subah 8:00 baje notification me aaj ka " +
+                            "haal: battery, storage, health score " +
+                            "aur cool tip.",
+                        color = Muted
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                RoutineAlarmReceiver()
+                                    .sendBriefing(applicationContext)
+                            }
+                            testMessage =
+                                "Briefing bhej di — notification check karo."
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Abhi briefing bhejo (test)")
+                    }
+                }
+            }
+
+            item {
+                Panel {
+                    Text("🏠 HOME-SCREEN WIDGET", color = Cyan)
+
+                    Text(
+                        "Health score, storage aur battery seedha home " +
+                            "screen par — app khole bina. Widget pin karne " +
+                            "ka button neeche hai; launcher poochhe to " +
+                            "confirm kar dena.",
+                        color = Muted
+                    )
+
+                    Button(
+                        onClick = {
+                            val pinned = runCatching {
+                                android.appwidget.AppWidgetManager
+                                    .getInstance(applicationContext)
+                                    .requestPinAppWidget(
+                                        android.content.ComponentName(
+                                            applicationContext,
+                                            AuraWidgetProvider::class.java
+                                        ),
+                                        null,
+                                        null
+                                    )
+                            }.getOrDefault(false)
+                            testMessage = if (pinned) {
+                                "Widget pin request bhej di — home screen par Add dabao."
+                            } else {
+                                "Auto-pin nahi hua — home screen par long-press " +
+                                    "karke Widgets > AURA > AURA Health drag karo."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Widget home screen par lagao")
+                    }
+                }
+            }
+
+            if (testMessage.isNotBlank()) {
+                item {
+                    Panel {
+                        Text(testMessage, color = Mint)
                     }
                 }
             }

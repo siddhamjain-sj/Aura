@@ -274,7 +274,8 @@ class Agent(private val context: Context) {
 
     fun execute(
         input: String,
-        onScanRequested: (() -> Unit)? = null
+        onScanRequested: (() -> Unit)? = null,
+        onTabRequested: ((Int) -> Unit)? = null
     ): String {
         val raw = stripWakeWord(input)
 
@@ -290,7 +291,7 @@ class Agent(private val context: Context) {
 
         return parts.joinToString("\n") { part ->
             runCatching {
-                single(part, onScanRequested)
+                single(part, onScanRequested, onTabRequested)
             }.getOrElse {
                 "Action failed: ${it.message ?: "Not available"}"
             }
@@ -299,7 +300,8 @@ class Agent(private val context: Context) {
 
     private fun single(
         raw: String,
-        onScanRequested: (() -> Unit)?
+        onScanRequested: (() -> Unit)?,
+        onTabRequested: ((Int) -> Unit)? = null
     ): String {
         val cleaned = raw.replace(Regex("\\s+"), " ").trim()
         val text = cleaned.lowercase(Locale.ROOT)
@@ -357,6 +359,65 @@ class Agent(private val context: Context) {
         // is really a cache question).
         if (n.contains("cache")) {
             return PhoneCoach.cacheAdvice()
+        }
+
+        // ---- Routines: charge-full alert, night DND, morning brief ----
+        // Ye briefing block se PEHLE hai taaki "subah briefing lagao"
+        // advice ki bajaye routine ON kare.
+        val wantsOff = n.contains(" off") || n.contains("band karo") ||
+            n.contains("band kar do")
+        if (
+            (n.contains("charge") && n.contains("full")) ||
+            n.contains("charge full alert")
+        ) {
+            RoutineScheduler.prefs(context).edit()
+                .putBoolean(
+                    RoutineScheduler.KEY_CHARGE_FULL,
+                    !wantsOff
+                ).apply()
+            if (!wantsOff) RoutineScheduler.ensureChannel(context)
+            return if (wantsOff) {
+                "Charge-full alert band kar diya. Battery 100% par ab nahi bolunga."
+            } else {
+                "Charge-full alert ON 🔋 — battery 100% hote hi bolunga " +
+                    "\"Battery full hai\" + notification aayega. " +
+                    "Notification permission maangega to Allow kar dena. " +
+                    "Routines tab me test bhi kar sakte ho."
+            }
+        }
+
+        if (n.contains("night dnd") || n.contains("raat ko dnd") ||
+            (n.contains("raat") && n.contains("dnd")) ||
+            n.contains("night mode lagao")
+        ) {
+            RoutineScheduler.setNightDnd(context, !wantsOff)
+            return if (wantsOff) {
+                "Night DND band kar diya 🌙"
+            } else {
+                "Night DND ON 🌙 — roz raat 10:00 baje DND lag jayega, " +
+                    "subah 7:00 baje auto band. Pehli baar DND permission " +
+                    "page aaye to AURA ko ON kar dena."
+            }
+        }
+
+        if (
+            (n.contains("briefing") && n.contains("lagao")) ||
+            n.contains("morning briefing on") ||
+            n.contains("subah briefing lagao")
+        ) {
+            RoutineScheduler.setMorningBriefing(context, !wantsOff)
+            return if (wantsOff) {
+                "Morning briefing band kar diya ☀️"
+            } else {
+                "Morning briefing ON ☀️ — roz subah 8:00 baje notification " +
+                    "me aaj ka haal milega. Routines tab me test kar sakte ho."
+            }
+        }
+
+        if (n.contains("routine") || n.contains("routines")) {
+            onTabRequested?.invoke(3)
+            return "Routines tab khol raha hoon ↻ — wahan 3 routines milenge: " +
+                "Charge-full alert, Night DND, Morning briefing."
         }
 
         // ---- Cool features (briefing, details, usage, tips...) ----
@@ -776,9 +837,10 @@ class Agent(private val context: Context) {
      */
     fun tryExecute(
         input: String,
-        onScanRequested: (() -> Unit)? = null
+        onScanRequested: (() -> Unit)? = null,
+        onTabRequested: ((Int) -> Unit)? = null
     ): String? {
-        val result = execute(input, onScanRequested)
+        val result = execute(input, onScanRequested, onTabRequested)
         return if (result.contains(UNMATCHED_PREFIX)) null else result
     }
 }

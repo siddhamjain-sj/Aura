@@ -12,7 +12,9 @@ data class BrainResult(
     val openAction: String? = null,
     /** Shown under the answer, e.g. "⚡ Local • instant". */
     val source: String = "",
-    val scanRequested: Boolean = false
+    val scanRequested: Boolean = false,
+    /** Tab index the UI should switch to (4 = Routines), -1 = stay. */
+    val tabRequest: Int = -1
 )
 
 /**
@@ -61,7 +63,8 @@ class AuraBrain(
     suspend fun respond(
         input: String,
         onScanRequested: (() -> Unit)? = null,
-        onPartial: (String) -> Unit = {}
+        onPartial: (String) -> Unit = {},
+        onTabRequested: ((Int) -> Unit)? = null
     ): BrainResult {
         val question = input.trim()
         if (question.isBlank()) {
@@ -70,17 +73,31 @@ class AuraBrain(
 
         // ---- 1) Local engine first: instant, offline, reliable ----
         var scan = false
+        var tabReq = -1
         val local = withContext(Dispatchers.IO) {
             runCatching {
-                agent.tryExecute(question) {
-                    scan = true
-                    onScanRequested?.invoke()
-                }
+                agent.tryExecute(
+                    question,
+                    onScanRequested = {
+                        scan = true
+                        onScanRequested?.invoke()
+                    },
+                    onTabRequested = { tabIndex ->
+                        tabReq = tabIndex
+                        onTabRequested?.invoke(tabIndex)
+                    }
+                )
             }.getOrNull()
         }
         if (local != null) {
             val (clean, action) = extractOpen(local)
-            return BrainResult(clean, action, "⚡ Local • instant", scan)
+            return BrainResult(
+                clean,
+                action,
+                "⚡ Local • instant",
+                scan,
+                tabReq
+            )
         }
 
         // ---- No (or disabled) AI: answer offline instead of failing ----
