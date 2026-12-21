@@ -8,19 +8,6 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-data class ChatMessage(
-    val role: String,
-    val content: String = "",
-    val toolCalls: List<ToolCall> = emptyList(),
-    val toolCallId: String = ""
-)
-
-data class ToolCall(
-    val id: String,
-    val name: String,
-    val arguments: String
-)
-
 /**
  * Streaming client for any OpenAI-compatible chat-completions endpoint.
  * Supports server-sent events with deltas, reasoning deltas and
