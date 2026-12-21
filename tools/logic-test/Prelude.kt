@@ -61,4 +61,5 @@ fun hasPermission(context: Context, permission: String): Boolean = true
 class Agent(private val context: Context) {
     fun shortcutFor(phrase: String): String? = null
     fun normalize(value: String): String = value.lowercase().trim()
+    fun deviceStatus(): String = "Battery 80%. It is 9:00 AM."
 }
