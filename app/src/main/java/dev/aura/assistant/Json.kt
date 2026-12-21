@@ -143,7 +143,7 @@ object Json {
                 val value = readValue()
                 key?.let { map[it] = value }
                 skipWhitespace()
-                if (pos >= text.length) break
+                if (pos >= text.length) throw IllegalArgumentException("Unterminated object")
                 when (text[pos]) {
                     ',' -> pos++
                     '}' -> {
@@ -151,10 +151,10 @@ object Json {
                         return map
                     }
 
-                    else -> error("Unexpected character in object")
+                    else -> throw IllegalArgumentException("Unexpected character in object")
                 }
             }
-            return map
+            throw IllegalArgumentException("Unterminated object")
         }
 
         private fun readArray(): List<Any?> {
@@ -168,7 +168,7 @@ object Json {
             while (pos < text.length) {
                 list.add(readValue())
                 skipWhitespace()
-                if (pos >= text.length) break
+                if (pos >= text.length) throw IllegalArgumentException("Unterminated array")
                 when (text[pos]) {
                     ',' -> pos++
                     ']' -> {
@@ -176,10 +176,10 @@ object Json {
                         return list
                     }
 
-                    else -> error("Unexpected character in array")
+                    else -> throw IllegalArgumentException("Unexpected character in array")
                 }
             }
-            return list
+            throw IllegalArgumentException("Unterminated array")
         }
 
         private fun readString(): String? {
@@ -237,8 +237,7 @@ object Json {
                 }
             }
             if (start == pos) {
-                pos++
-                return null
+                throw IllegalArgumentException("Unexpected character")
             }
             val raw = text.substring(start, pos)
             return raw.toLongOrNull() ?: raw.toDoubleOrNull() ?: null

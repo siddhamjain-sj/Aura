@@ -345,9 +345,17 @@ object LocalBrain {
             )
         }
 
-        // Notes
+        // Notes (read before write so "notes dikhao" isn't parsed as a note)
+        if (lower in listOf(
+            "notes", "my notes", "show notes", "list notes", "notes dikhao",
+            "notes batao", "meri notes", "notes sunao", "notes"
+        ) || lower.contains("show my notes") || lower.contains("read my notes")) {
+            return LocalPlan(ack, listOf(step("list_notes", emptyMap(), "Pulling up your notes.")))
+        }
+
         val addNote = Regex(
-            "^(?:note|save note|add note|remember|yaad rakho|yaad rakhna|note banao|note bana)\\s*[:\\-]?\\s*(.+)$",
+            "^(?:save note|add note|note|remember|yaad rakho|yaad rakhna|note banao|note bana)" +
+                "(?:\\s*[:\\-]\\s*|\\s+)(.+)$",
             RegexOption.IGNORE_CASE
         ).find(text)
         if (addNote != null) {
@@ -355,10 +363,6 @@ object LocalBrain {
             if (note.isNotBlank()) {
                 return LocalPlan(ack, listOf(step("add_note", mapOf("text" to note), "Saving that note.")))
             }
-        }
-
-        if (lower in listOf("notes", "my notes", "show notes", "list notes", "notes dikhao", "notes batao")) {
-            return LocalPlan(ack, listOf(step("list_notes", emptyMap(), "Pulling up your notes.")))
         }
 
         // Call
@@ -462,6 +466,24 @@ object LocalBrain {
                 ack,
                 listOf(step("play_media", mapOf("query" to song, "app" to app), "Trying to play $song on $app."))
             )
+        }
+
+        // "play <song> on <app>" — route to that music app.
+        val playOnApp = Regex(
+            "^(?:play|chalao|bajao|gaana chalao|song chalao)\\s+(.+?)\\s+(?:on|pe|mein|par)\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (playOnApp != null) {
+            val song = playOnApp.groupValues[1].trim()
+            val app = playOnApp.groupValues[2].trim()
+            if (song.isNotBlank() && app.isNotBlank() &&
+                !app.contains("youtube", ignoreCase = true)
+            ) {
+                return LocalPlan(
+                    ack,
+                    listOf(step("play_media", mapOf("query" to song, "app" to app), "Trying to play $song on $app."))
+                )
+            }
         }
 
         val playSong = Regex(
