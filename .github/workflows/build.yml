@@ -48,9 +48,20 @@ jobs:
         run: gradle wrapper --gradle-version 8.11.1
 
       - name: Build APK
+        shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace --no-daemon
+          set +e
+          ./gradlew assembleDebug --stacktrace --no-daemon > build.log 2>&1
+          code=$?
+          tail -n 120 build.log
+          if [ "$code" -ne 0 ]; then
+            grep -E "^e: |error:|FAILURE|What went wrong|Unresolved|Cannot" build.log | head -n 40 | while IFS= read -r line; do
+              clean=$(printf '%s' "$line" | sed 's/%/%25/g; s/\r/%0D/g')
+              echo "::error title=Build error::${clean:0:900}"
+            done
+          fi
+          exit $code
 
       - name: Upload AURA APK
         uses: actions/upload-artifact@v7
