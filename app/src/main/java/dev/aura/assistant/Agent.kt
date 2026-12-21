@@ -359,6 +359,71 @@ class Agent(private val context: Context) {
             return PhoneCoach.cacheAdvice()
         }
 
+        // ---- Cool features (briefing, details, usage, tips...) ----
+        if (n.contains("briefing") || n.contains("brief batao") ||
+            n.contains("good morning") || n.contains("subah ki khabar") ||
+            n.contains("aaj ka haal") || n.contains("din ka plan") ||
+            n == "briefing do"
+        ) {
+            val infoNow = deviceInfo(context)
+            return CoolFeatures.briefing(context, infoNow) + "\n" +
+                CoolFeatures.healthTip(infoNow)
+        }
+
+        if (n.contains("phone details") || n.contains("device details") ||
+            n.contains("device info") || n.contains("details batao") ||
+            n.contains("mere phone ki details") ||
+            n.contains("phone ki jankari") || n.contains("phone ki details")
+        ) {
+            return CoolFeatures.deviceDetails(context, deviceInfo(context))
+        }
+
+        if (n.contains("usage") || n.contains("kaunsi app zyada") ||
+            n.contains("zyada use ki") || n.contains("zyada chalayi") ||
+            n.contains("screen time")
+        ) {
+            return CoolFeatures.usageReport(context)
+        }
+
+        if (n.contains("cool tip") || n.contains("ek tip") ||
+            n.contains("tip do") || n.contains("tip batao") ||
+            n.contains("koi tip")
+        ) {
+            return CoolFeatures.tipText()
+        }
+
+        if (n.contains("health score") || n.contains("phone health") ||
+            n.contains("health report")
+        ) {
+            return CoolFeatures.healthTip(deviceInfo(context))
+        }
+
+        if (n.contains("brightness")) {
+            val number = Regex("\\d+").find(n)?.value?.toIntOrNull()
+            return CoolFeatures.brightness(context, number)
+        }
+
+        if (n.contains("do not disturb") || n.contains("dont disturb") ||
+            n.contains("disturb mat karo") || n == "dnd on" || n == "dnd off" ||
+            n.contains("dnd on") || n.contains("dnd off")
+        ) {
+            val off = n.contains(" off") || n.contains("band karo")
+            return CoolFeatures.doNotDisturb(context, !off)
+        }
+
+        if (n.contains("torch blink") || n.contains("blink karo") ||
+            n == "sos" || n.contains("sos karo") ||
+            n.contains("flash blink")
+        ) {
+            repeat(3) {
+                torch(true)
+                Thread.sleep(400)
+                torch(false)
+                Thread.sleep(300)
+            }
+            return "SOS blink kar diya ⚡ (3 baar torch blink)"
+        }
+
         // Cooling: garam / heat / thanda / temperature questions.
         if (
             words.any {

@@ -12,8 +12,8 @@ android {
         applicationId = "dev.aura.assistant"
         minSdk = 33
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1-fast"
+        versionCode = 3
+        versionName = "1.2-cool"
 
         // Optional build-time key (GitHub secret GEMINI_API_KEY or
         // -PgeminiApiKey=...). Users normally paste their own key in

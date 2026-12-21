@@ -58,6 +58,46 @@ temperature + thermal status, then gives:
 - **"battery saver kholo" / "device care kholo"** → opens the real
   Samsung pages directly
 
+## Cool features (1.2 — design + smart commands) ✨
+
+"Cool" here means awesome features and design — not temperature:
+
+- **Animated AURA orb** — a breathing gradient orb that pulses fast
+  while AI is thinking/streaming; gradient backdrop and glassy cards
+- **Phone Health Score (0–100)** — live score from storage %,
+  temperature, thermal state and battery, shown in the snapshot card
+  with a progress bar and a one-line fix tip
+- **"Briefing do"** — time-aware greeting (Good morning ☀️ …) with
+  date, battery, storage, temperature, health score and today's tip
+- **"Ek cool tip do"** — a rotating Samsung trick of the day
+  (Good Lock, Modes & Routines, double-tap power, split screen,
+  *#0* test menu…)
+- **"Phone details batao"** — brand/model, Android version, RAM,
+  screen, storage, battery, uptime since last restart
+- **"Aaj ka usage batao"** — top-5 apps of the last 24 h with time
+  spent (needs Usage access; Aura opens that settings page for you)
+- **"Brightness 40"** — sets screen brightness (one-time permission
+  page opens automatically the first time)
+- **"Do not disturb on/off karo"** — real DND toggle (one-time
+  permission likewise)
+- **"Torch blink karo" / SOS** — torch blinks 3 times
+
+## Suggestions roadmap (next cool upgrades)
+
+Ideas ready to build next, pick any:
+
+1. **Home-screen widget** — health score + storage + temp on the
+   Samsung home screen, tap to open AURA
+2. **Floating bubble** — a small Aura orb overlay you can tap from
+   any app (needs "Display over other apps" permission)
+3. **Chat bubbles** — full conversation history instead of one
+   answer box, with copy/share buttons per reply
+4. **Gemini Vision** — "ye kya hai" camera scan: photo lo, AI batayega
+5. **Routines** — "charge full hone par bolo", "raat ko DND" style
+   automations (Modes & Routines tap-open + local checks)
+6. **Gaming mode** — brightness/DND saver preset in one tap
+7. **App shortcuts grid** — favourite apps as big tap cards on home tab
+
 Plus all previous commands: open apps, torch, volume, camera, Wi-Fi /
 Bluetooth / Downloads settings, YouTube & Google search, timers,
 alarms, music, taught shortcuts (Memory tab), and the verified

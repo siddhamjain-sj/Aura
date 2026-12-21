@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -399,6 +400,15 @@ class MainActivity : ComponentActivity() {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF070B14),
+                                Background,
+                                Color(0xFF0B0714)
+                            )
+                        )
+                    )
                     .padding(padding)
                     .padding(horizontal = 18.dp)
             ) {
@@ -493,20 +503,38 @@ class MainActivity : ComponentActivity() {
             }
 
             item {
+                // Animated orb: normally breathing slow, tezi se pulse
+                // karta hai jab AURA soch raha ho (AI streaming).
+                val transition = rememberInfiniteTransition(
+                    label = "aura-orb"
+                )
+                val pulse by transition.animateFloat(
+                    initialValue = if (isThinking) 0.92f else 1f,
+                    targetValue = if (isThinking) 1.18f else 1.08f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(
+                            durationMillis = if (isThinking) 450 else 1600
+                        ),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "orb-pulse"
+                )
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(144.dp),
+                        .height(160.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(136.dp)
+                            .size(150.dp)
+                            .scale(pulse)
                             .background(
                                 Brush.radialGradient(
                                     listOf(
                                         Cyan.copy(alpha = 0.65f),
-                                        Violet.copy(alpha = 0.23f),
+                                        Violet.copy(alpha = 0.28f),
                                         Color.Transparent
                                     )
                                 ),
@@ -516,10 +544,10 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Box(
                             Modifier
-                                .size(78.dp)
+                                .size(84.dp)
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(Cyan, Violet)
+                                        listOf(Cyan, Mint, Violet)
                                     ),
                                     CircleShape
                                 ),
@@ -527,12 +555,19 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text(
                                 "A",
-                                fontSize = 37.sp,
+                                fontSize = 39.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Background
                             )
                         }
                     }
+
+                    Text(
+                        if (isThinking) "AURA soch raha hai…" else "Tap Speak ya likho, main sun raha hoon",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
                 }
             }
 
@@ -656,6 +691,27 @@ class MainActivity : ComponentActivity() {
                         info.thermal
                     )
 
+                    val healthScore = CoolFeatures.healthScore(info)
+                    Metric(
+                        "Phone Health",
+                        "$healthScore/100 • ${
+                            CoolFeatures.healthLabel(healthScore)
+                        }",
+                        if (healthScore >= 75) Mint else Violet
+                    )
+                    LinearProgressIndicator(
+                        progress = { healthScore / 100f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                    )
+
+                    Text(
+                        CoolFeatures.healthTip(info),
+                        color = Muted,
+                        fontSize = 13.sp
+                    )
+
                     Button(
                         onClick = { refresh++ },
                         modifier = Modifier.fillMaxWidth()
@@ -670,6 +726,11 @@ class MainActivity : ComponentActivity() {
                     Text("Tap to run — fast help", color = Violet)
 
                     listOf(
+                        "Briefing do",
+                        "Ek cool tip do",
+                        "Phone details batao",
+                        "Aaj ka usage batao",
+                        "Phone health score batao",
                         "Storage full hai, jagah banao",
                         "Phone garam hai, cool karo",
                         "Phone slow hai, fast karo",

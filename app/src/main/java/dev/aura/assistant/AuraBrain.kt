@@ -163,6 +163,16 @@ class AuraBrain(
                 n.contains("fast") || n.contains("tez") ->
                 PhoneCoach.speedAdvice(appContext, info)
             n.contains("cache") -> PhoneCoach.cacheAdvice()
+            n.contains("briefing") || n.contains("good morning") ||
+                n.contains("aaj ka haal") ->
+                CoolFeatures.briefing(appContext, info) + "\n" +
+                    CoolFeatures.healthTip(info)
+            n.contains("tip") -> CoolFeatures.tipText()
+            n.contains("usage") || n.contains("kaunsi app") ->
+                CoolFeatures.usageReport(appContext)
+            n.contains("details") || n.contains("jankari") ->
+                CoolFeatures.deviceDetails(appContext, info)
+            n.contains("health") -> CoolFeatures.healthTip(info)
             else ->
                 "Iska local jawab mere paas nahi hai, lekin ye main turant kar sakta hoon:\n" +
                     "• \"phone check karo\" — battery, temperature, storage\n" +
@@ -170,6 +180,10 @@ class AuraBrain(
                     "• \"phone garam hai, cool karo\" — thanda karne ke steps\n" +
                     "• \"phone slow hai\" — fast karne ke steps\n" +
                     "• \"scan storage\" — duplicate videos dhoondhna\n" +
+                    "• \"briefing do\" — subah ka pura haal + health score\n" +
+                    "• \"ek cool tip do\" — roz naya Samsung trick\n" +
+                    "• \"phone details batao\" / \"aaj ka usage batao\"\n" +
+                    "• \"brightness 40\", \"do not disturb on karo\", \"torch blink karo\"\n" +
                     "• \"open camera\", \"torch on\", \"volume 40\", \"timer 5 minutes\", \"youtube music\"\n" +
                     "Universal sawal (padhai, likhna, plan banana) ke liye System tab me Gemini key daalo — jawab streaming me turant aayega."
         }
