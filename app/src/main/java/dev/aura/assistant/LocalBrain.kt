@@ -372,10 +372,11 @@ object LocalBrain {
                 .trim()
 
             val digits = Regex("[0-9+ ]{6,}").find(target)?.value?.replace(" ", "")
-            return if (digits != null) {
-                LocalPlan(ack, listOf(step("call_contact", mapOf("number" to digits), "Dialling $digits.")))
-            } else if (target.isNotBlank()) {
-                LocalPlan(ack, listOf(step("call_contact", mapOf("name" to target), "Calling $target.")))
+            if (digits != null) {
+                return LocalPlan(ack, listOf(step("call_contact", mapOf("number" to digits), "Dialling $digits.")))
+            }
+            if (target.isNotBlank()) {
+                return LocalPlan(ack, listOf(step("call_contact", mapOf("name" to target), "Calling $target.")))
             }
         }
 

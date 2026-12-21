@@ -711,7 +711,7 @@ class Agent(private val context: Context) {
             "location", "gps" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
             "apps", "applications" -> Settings.ACTION_APPLICATION_SETTINGS
             "storage" -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
-            "notifications" -> Settings.ACTION_NOTIFICATION_SETTINGS
+            "notifications" -> "android.settings.APP_NOTIFICATION_SETTINGS"
             else -> Settings.ACTION_SETTINGS
         }
 
