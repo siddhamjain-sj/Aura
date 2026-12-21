@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
 
     private var nextEntryId = 1L
     private var lastAssistantText = ""
+    private var suppressListening = false
     private val history = mutableListOf<ChatMessage>()
 
     private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
@@ -255,6 +256,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refresh++
+        if (settings.getBoolean("hands_free", false)) {
+            maybeResumeListening()
+        }
     }
 
     override fun onPause() {
@@ -275,6 +279,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun maybeResumeListening() {
+        if (suppressListening) return
         if (phase == Phase.Idle &&
             settings.getBoolean("hands_free", false) &&
             !isFinishing
@@ -316,6 +321,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startListening() {
+        suppressListening = false
         if (!hasPermission(this, Manifest.permission.RECORD_AUDIO)) {
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
             return
@@ -342,6 +348,7 @@ class MainActivity : ComponentActivity() {
         val input = rawInput.trim()
         if (input.isEmpty()) return
 
+        suppressListening = false
         listener.stop()
         liveText = ""
         speaker.enabled = settings.getBoolean("voice", true)
@@ -364,11 +371,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopEverything() {
+        suppressListening = true
         session.cancel()
         listener.stop()
         liveText = ""
         activeEntryId = -1L
-        main.postDelayed({ maybeResumeListening() }, 400)
     }
 
     private fun startScan() {
@@ -409,6 +416,17 @@ class MainActivity : ComponentActivity() {
                         "${result.skipped} skipped"
 
                 ScanState.version++
+
+                if (speaker.enabled) {
+                    val summary = if (result.groups.isEmpty()) {
+                        "Scan finished. No duplicate videos found."
+                    } else {
+                        "Scan finished. I found ${result.groups.size} duplicate groups, " +
+                            "about ${gb(result.potential)} of extra copies."
+                    }
+                    entries = entries + Entry(nextEntryId++, "assistant", summary)
+                    speaker.speak(summary)
+                }
             } catch (e: ThermalPause) {
                 ScanState.message = "Stopped: elevated thermal pressure."
             } catch (e: CancellationException) {
